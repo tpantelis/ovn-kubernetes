@@ -68,6 +68,8 @@ test: manifests generate fmt vet setup-envtest ## Run tests.
 
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter
+	"$(GOLANGCI_LINT)" version
+	"$(GOLANGCI_LINT)" linters
 	"$(GOLANGCI_LINT)" run
 
 .PHONY: lint-fix
