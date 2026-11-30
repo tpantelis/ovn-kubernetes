@@ -6,70 +6,29 @@ package controller_test
 import (
 	"context"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/reconcile"
-
-	k8sv1alpha1 "github.com/ovn-kubernetes/ovn-kubernetes/operator/api/v1alpha1"
-	"github.com/ovn-kubernetes/ovn-kubernetes/operator/internal/controller"
+	operatorv1alpha1 "github.com/ovn-kubernetes/ovn-kubernetes/operator/api/v1alpha1"
 
 	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
 )
 
 var _ = Describe("Operator Controller", func() {
-	Context("When reconciling a resource", func() {
-		const (
-			resourceName      = "test-resource"
-			resourceNamespace = "default"
-		)
-
-		ctx := context.Background()
-
-		typeNamespacedName := types.NamespacedName{
-			Name:      resourceName,
-			Namespace: resourceNamespace,
-		}
-		ovnk8soperator := &k8sv1alpha1.OVNK8sOperator{}
-
-		BeforeEach(func() {
-			By("creating the custom resource for the Kind OVNK8sOperator")
-			err := k8sClient.Get(ctx, typeNamespacedName, ovnk8soperator)
-			if err != nil && apierrors.IsNotFound(err) {
-				resource := &k8sv1alpha1.OVNK8sOperator{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      resourceName,
-						Namespace: resourceNamespace,
-					},
-					// TODO(user): Specify other spec details if needed.
-				}
-				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
-			}
-		})
-
-		AfterEach(func() {
-			// TODO(user): Cleanup logic after each test, like removing the resource instance.
-			resource := &k8sv1alpha1.OVNK8sOperator{}
-			err := k8sClient.Get(ctx, typeNamespacedName, resource)
-			Expect(err).NotTo(HaveOccurred())
-
-			By("Cleanup the specific resource instance OVNK8sOperator")
-			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
-		})
-		It("should successfully reconcile the resource", func() {
-			By("Reconciling the created resource")
-			controllerReconciler := &controller.OperatorReconciler{
-				Client: k8sClient,
-				Scheme: k8sClient.Scheme(),
-			}
-
-			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{
-				NamespacedName: typeNamespacedName,
-			})
-			Expect(err).NotTo(HaveOccurred())
-			// TODO(user): Add more specific assertions depending on your controller's reconciliation logic.
-			// Example: If you expect a certain status condition after reconciliation, verify it here.
-		})
-	})
+	Context("Reconciliation", testReconciliation)
 })
+
+func testReconciliation() {
+	t := newTestContext()
+
+	It("should successfully reconcile the resource", func(ctx context.Context) {
+		t.createResource(ctx, &operatorv1alpha1.OVNK8sOperatorSpec{})
+		t.assertReconcileSuccess(ctx)
+
+		// TODO(user): Add assertions for expected reconciliation behavior.
+		// For example, verify that the reconciler created expected resources:
+		//
+		// deploy := &appsv1.Deployment{}
+		// err = fakeClient.Get(ctx, types.NamespacedName{
+		//     Name: "ovnkube-control-plane", Namespace: resourceNamespace,
+		// }, deploy)
+		// Expect(err).NotTo(HaveOccurred())
+	})
+}

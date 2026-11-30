@@ -12,6 +12,6 @@ The operator is a separate Go module, scaffolded with
 Run `make help` to list all targets. The common ones are:
 
 - `make manifests generate` regenerates the CRD, RBAC, and DeepCopy code.
-- `make test` runs the unit and envtest tests.
+- `make test` runs the unit tests.
 - `make lint` runs golangci-lint.
 - `make build` builds the manager binary.

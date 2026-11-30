@@ -12,7 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	k8sv1alpha1 "github.com/ovn-kubernetes/ovn-kubernetes/operator/api/v1alpha1"
+	operatorv1alpha1 "github.com/ovn-kubernetes/ovn-kubernetes/operator/api/v1alpha1"
 )
 
 // OperatorReconciler reconciles a OVNK8sOperator object
@@ -45,7 +45,7 @@ func (r *OperatorReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctr
 // SetupWithManager sets up the controller with the Manager.
 func (r *OperatorReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	if err := ctrl.NewControllerManagedBy(mgr).
-		For(&k8sv1alpha1.OVNK8sOperator{}).
+		For(&operatorv1alpha1.OVNK8sOperator{}).
 		Named("ovnk8s-operator").
 		Complete(r); err != nil {
 		return fmt.Errorf("unable to create controller manager: %w", err)
