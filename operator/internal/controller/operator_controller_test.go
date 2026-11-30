@@ -1,23 +1,24 @@
 // SPDX-FileCopyrightText: Copyright The OVN-Kubernetes Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-package controller
+package controller_test
 
 import (
 	"context"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	"k8s.io/apimachinery/pkg/api/errors"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	k8sv1alpha1 "github.com/ovn-kubernetes/ovn-kubernetes/operator/api/v1alpha1"
+	"github.com/ovn-kubernetes/ovn-kubernetes/operator/internal/controller"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 )
 
-var _ = Describe("OVNK8sOperator Controller", func() {
+var _ = Describe("Operator Controller", func() {
 	Context("When reconciling a resource", func() {
 		const (
 			resourceName      = "test-resource"
@@ -35,7 +36,7 @@ var _ = Describe("OVNK8sOperator Controller", func() {
 		BeforeEach(func() {
 			By("creating the custom resource for the Kind OVNK8sOperator")
 			err := k8sClient.Get(ctx, typeNamespacedName, ovnk8soperator)
-			if err != nil && errors.IsNotFound(err) {
+			if err != nil && apierrors.IsNotFound(err) {
 				resource := &k8sv1alpha1.OVNK8sOperator{
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      resourceName,
@@ -58,7 +59,7 @@ var _ = Describe("OVNK8sOperator Controller", func() {
 		})
 		It("should successfully reconcile the resource", func() {
 			By("Reconciling the created resource")
-			controllerReconciler := &OVNK8sOperatorReconciler{
+			controllerReconciler := &controller.OperatorReconciler{
 				Client: k8sClient,
 				Scheme: k8sClient.Scheme(),
 			}
