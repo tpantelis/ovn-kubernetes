@@ -4,23 +4,125 @@
 package v1alpha1
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
-// NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
+type DeploymentMode string
+
+const (
+	// DeploymentModeStandard is for clusters with standard components
+	DeploymentModeStandard DeploymentMode = "standard"
+
+	// DeploymentModeDPU is for clusters running on DPUs
+	DeploymentModeDPU DeploymentMode = "dpu"
+)
+
+type GatewayMode string
+
+const (
+	// GatewayModeShared means traffic stays within the OVN/OVS datapath
+	GatewayModeShared GatewayMode = "shared"
+
+	// GatewayModeLocal means traffic leaves via the host networking stack
+	GatewayModeLocal GatewayMode = "local"
+)
 
 // OVNK8sOperatorSpec defines the desired state of OVNK8sOperator
 type OVNK8sOperatorSpec struct {
-	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-	// The following markers will use OpenAPI v3 schema to validate the value
-	// More info: https://book.kubebuilder.io/reference/markers/crd-validation.html
+	// Namespace specifies the target namespace for OVN-Kubernetes resources.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec.namespace is immutable; delete and recreate the CR to use a different namespace"
+	Namespace string `json:"namespace"`
 
-	// foo is an example field of OVNK8sOperator. Edit ovnk8soperator_types.go to remove/update
+	// DeploymentMode selects the operator's deployment topology.
+	// "standard" — conventional Interconnect deployment
+	// "dpu" — DPU-side deployment
+	//
+	// Mode determines the component composition declared in the operator's  embedded config.
+	//
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Enum=standard;dpu
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec.deploymentMode is immutable; delete and recreate the CR to change topology"
+	DeploymentMode DeploymentMode `json:"deploymentMode"`
+
+	// GatewayMode selects how pod traffic leaves the cluster.
+	// "shared" — egress stays in the OVN/OVS datapath and leaves through the node's gateway bridge; hardware offloadable.
+	// "local" — egress enters the host networking stack through the management port and follows the host's routes.
 	// +optional
-	Foo *string `json:"foo,omitempty"`
+	// +kubebuilder:default=shared
+	// +kubebuilder:validation:Enum=shared;local
+	GatewayMode GatewayMode `json:"gatewayMode,omitempty"`
+
+	// K8sAPIServer specifies the Kubernetes API server endpoint.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:XValidation:rule="isURL(self) && url(self).getHostname() != ''",message="must be an absolute URL including a host, e.g. https://10.0.0.1:6443"
+	// +kubebuilder:validation:XValidation:rule="isURL(self) && (url(self).getScheme() == 'http' || url(self).getScheme() == 'https')",message="URL scheme must be http or https"
+	K8sAPIServer string `json:"k8sAPIServer"`
+
+	// PodNetworks specifies one or more pod network CIDRs with per-node host prefix.
+	// Each entry defines a subnet range and the prefix length allocated to each node.
+	// Multiple entries support dual-stack or multi-subnet configurations.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=16
+	PodNetworks []PodNetworkEntry `json:"podNetworks"`
+
+	// ServiceNetworks specifies the service network CIDRs (e.g., ["10.96.0.0/12"]).
+	// Single-stack: one entry. Dual-stack: two entries (one IPv4, one IPv6).
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=2
+	// +kubebuilder:validation:XValidation:rule="self.all(cidr, isCIDR(cidr))",message="each entry must be a valid CIDR"
+	// +kubebuilder:validation:XValidation:rule="size(self) != 2 || cidr(self[0]).ip().family() != cidr(self[1]).ip().family()",message="dual-stack requires one IPv4 and one IPv6 CIDR"
+	// +kubebuilder:validation:items:MaxLength=48
+	ServiceNetworks []string `json:"serviceNetworks"`
+
+	// MTU specifies the maximum transmission unit for the overlay network.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Minimum=576
+	MTU int32 `json:"mtu"`
+
+	// ImagePullSecrets references Secrets in the operator's own namespace
+	// that OVN-Kubernetes workload pods use to pull container images.
+	//
+	// The referenced Secrets are expected to be of type  kubernetes.io/dockerconfigjson, as created by
+	// `kubectl create secret docker-registry` or equivalent.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="self.all(s, has(s.name) && s.name != '')",message="imagePullSecrets entries must have a non-empty name"
+	ImagePullSecrets []corev1.LocalObjectReference `json:"imagePullSecrets,omitempty"`
+
+	// PropagateImagePullSecrets controls whether the controller copies each
+	// Secret listed in ImagePullSecrets from the operator's namespace into
+	// the workload namespace (ovn-kubernetes ns) on every reconcile.
+	//
+	// True (default) — the operator performs the copy. The source Secret must exist in the operator's own namespace.
+	// False — the cluster admin guarantees that equivalent Secrets exist in the workload namespace (e.g. managed via GitOps or kubectl);
+	// the operator leaves them untouched.
+	// +kubebuilder:default=true
+	// +optional
+	PropagateImagePullSecrets *bool `json:"propagateImagePullSecrets,omitempty"`
+}
+
+// PodNetworkEntry defines the pod network CIDR and per-node host prefix.
+// +kubebuilder:validation:XValidation:rule="self.hostPrefix > cidr(self.cidr).prefixLength() && (cidr(self.cidr).ip().family() == 4 ? self.hostPrefix <= 32 : self.hostPrefix == 64)",message="hostPrefix must be larger than CIDR prefix; IPv4 max is /32, IPv6 must be /64"
+type PodNetworkEntry struct {
+	// CIDR specifies the pod network address range (e.g., "10.192.0.0/16").
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=48
+	// +kubebuilder:validation:XValidation:rule="isCIDR(self)",message="must be a valid CIDR"
+	CIDR string `json:"cidr"`
+
+	// HostPrefix specifies the subnet prefix length allocated to each node (e.g., 26).
+	// Each node gets a /<hostPrefix> subnet from the CIDR for pod IPs.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=128
+	HostPrefix int32 `json:"hostPrefix"`
 }
 
 // OVNK8sOperatorStatus defines the observed state of OVNK8sOperator.
