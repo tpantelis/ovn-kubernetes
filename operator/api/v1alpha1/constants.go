@@ -12,4 +12,6 @@ const (
 	// SingletonName is the required metadata.name of the OVNK8sOperator CR.
 	// The reconciler ignores CRs with any other name.
 	SingletonName = "default"
+
+	DefaultWorkloadNamespace = "ovn-kubernetes"
 )
