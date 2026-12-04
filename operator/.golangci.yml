@@ -207,6 +207,7 @@ linters:
         text: ifElseChain
       # Ignore certain linters for test files
       - linters:
+          - gosec
           - unparam
           - wrapcheck
         path: _test\.go|test/|fake/
