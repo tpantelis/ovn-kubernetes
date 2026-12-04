@@ -2,7 +2,7 @@ name: operator
 
 on:
   pull_request:
-    branches: [ master, release-* ]
+    branches: [ master, release-*, feature/operator ]
     paths:
       - 'operator/**'
       - '.github/workflows/operator.yml'

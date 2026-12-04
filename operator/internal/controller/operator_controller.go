@@ -5,17 +5,18 @@ package controller
 
 import (
 	"context"
+	"fmt"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	k8sv1alpha1 "github.com/ovn-kubernetes/ovn-kubernetes/operator/api/v1alpha1"
+	operatorv1alpha1 "github.com/ovn-kubernetes/ovn-kubernetes/operator/api/v1alpha1"
 )
 
-// OVNK8sOperatorReconciler reconciles a OVNK8sOperator object
-type OVNK8sOperatorReconciler struct {
+// OperatorReconciler reconciles a OVNK8sOperator object
+type OperatorReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
 }
@@ -33,7 +34,7 @@ type OVNK8sOperatorReconciler struct {
 //
 // For more details, check Reconcile and its Result here:
 // - https://pkg.go.dev/sigs.k8s.io/controller-runtime@v0.25.0/pkg/reconcile
-func (r *OVNK8sOperatorReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *OperatorReconciler) Reconcile(ctx context.Context, _ ctrl.Request) (ctrl.Result, error) {
 	_ = logf.FromContext(ctx)
 
 	// TODO(user): your logic here
@@ -42,9 +43,13 @@ func (r *OVNK8sOperatorReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 }
 
 // SetupWithManager sets up the controller with the Manager.
-func (r *OVNK8sOperatorReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	return ctrl.NewControllerManagedBy(mgr).
-		For(&k8sv1alpha1.OVNK8sOperator{}).
-		Named("ovnk8soperator").
-		Complete(r)
+func (r *OperatorReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if err := ctrl.NewControllerManagedBy(mgr).
+		For(&operatorv1alpha1.OVNK8sOperator{}).
+		Named("ovnk8s-operator").
+		Complete(r); err != nil {
+		return fmt.Errorf("unable to create controller manager: %w", err)
+	}
+
+	return nil
 }

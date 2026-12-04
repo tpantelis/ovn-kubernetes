@@ -144,11 +144,11 @@ kubebuilder create webhook \
 ## Testing & Development
 
 ```bash
-make test              # Run unit tests (uses envtest: real K8s API + etcd)
+make test              # Run unit tests (uses fake client)
 make run               # Run locally (uses current kubeconfig context)
 ```
 
-Tests use **Ginkgo + Gomega** (BDD style). Check `suite_test.go` for setup.
+Tests use **Ginkgo + Gomega** (BDD style). Controller reconcile tests use a fake client. Check `internal/controller/controller_suite_test.go` for test setup.
 
 ## Deployment Workflow
 
