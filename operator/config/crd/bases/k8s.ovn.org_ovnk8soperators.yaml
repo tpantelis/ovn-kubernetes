@@ -39,10 +39,138 @@ spec:
           spec:
             description: spec defines the desired state of OVNK8sOperator
             properties:
-              foo:
-                description: foo is an example field of OVNK8sOperator. Edit ovnk8soperator_types.go
-                  to remove/update
+              deploymentMode:
+                description: |-
+                  DeploymentMode selects the operator's deployment topology.
+                  "standard" — conventional Interconnect deployment
+                  "dpu" — DPU-side deployment
+
+                  Mode determines the component composition declared in the operator's  embedded config.
+                enum:
+                - standard
+                - dpu
                 type: string
+                x-kubernetes-validations:
+                - message: spec.deploymentMode is immutable; delete and recreate the
+                    CR to change topology
+                  rule: self == oldSelf
+              gatewayMode:
+                default: shared
+                description: |-
+                  GatewayMode selects how pod traffic leaves the cluster.
+                  "shared" — egress stays in the OVN/OVS datapath and leaves through the node's gateway bridge; hardware offloadable.
+                  "local" — egress enters the host networking stack through the management port and follows the host's routes.
+                enum:
+                - shared
+                - local
+                type: string
+              imagePullSecrets:
+                description: |-
+                  ImagePullSecrets references Secrets in the operator's own namespace
+                  that OVN-Kubernetes workload pods use to pull container images.
+
+                  The referenced Secrets are expected to be of type  kubernetes.io/dockerconfigjson, as created by
+                  `kubectl create secret docker-registry` or equivalent.
+                items:
+                  description: |-
+                    LocalObjectReference contains enough information to let you locate the
+                    referenced object inside the same namespace.
+                  properties:
+                    name:
+                      default: ""
+                      description: |-
+                        Name of the referent.
+                        This field is effectively required, but due to backwards compatibility is
+                        allowed to be empty. Instances of this type with an empty value here are
+                        almost certainly wrong.
+                        More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                      type: string
+                  type: object
+                  x-kubernetes-map-type: atomic
+                type: array
+                x-kubernetes-validations:
+                - message: imagePullSecrets entries must have a non-empty name
+                  rule: self.all(s, has(s.name) && s.name != '')
+              k8sAPIServer:
+                description: K8sAPIServer specifies the Kubernetes API server endpoint.
+                type: string
+              mtu:
+                description: MTU specifies the maximum transmission unit for the overlay
+                  network.
+                format: int32
+                minimum: 576
+                type: integer
+              namespace:
+                description: Namespace specifies the target namespace for OVN-Kubernetes
+                  resources.
+                type: string
+                x-kubernetes-validations:
+                - message: spec.namespace is immutable; delete and recreate the CR
+                    to use a different namespace
+                  rule: self == oldSelf
+              podNetworks:
+                description: |-
+                  PodNetworks specifies one or more pod network CIDRs with per-node host prefix.
+                  Each entry defines a subnet range and the prefix length allocated to each node.
+                  Multiple entries support dual-stack or multi-subnet configurations.
+                items:
+                  description: PodNetworkEntry defines the pod network CIDR and per-node
+                    host prefix.
+                  properties:
+                    cidr:
+                      description: CIDR specifies the pod network address range (e.g.,
+                        "10.192.0.0/16").
+                      maxLength: 48
+                      type: string
+                      x-kubernetes-validations:
+                      - message: must be a valid CIDR
+                        rule: isCIDR(self)
+                    hostPrefix:
+                      description: |-
+                        HostPrefix specifies the subnet prefix length allocated to each node (e.g., 26).
+                        Each node gets a /<hostPrefix> subnet from the CIDR for pod IPs.
+                      format: int32
+                      maximum: 128
+                      minimum: 1
+                      type: integer
+                  required:
+                  - cidr
+                  - hostPrefix
+                  type: object
+                maxItems: 16
+                minItems: 1
+                type: array
+              propagateImagePullSecrets:
+                default: true
+                description: |-
+                  PropagateImagePullSecrets controls whether the controller copies each
+                  Secret listed in ImagePullSecrets from the operator's namespace into
+                  the workload namespace (ovn-kubernetes ns) on every reconcile.
+
+                  True (default) — the operator performs the copy. The source Secret must exist in the operator's own namespace.
+                  False — the cluster admin guarantees that equivalent Secrets exist in the workload namespace (e.g. managed via GitOps or kubectl);
+                  the operator leaves them untouched.
+                type: boolean
+              serviceNetworks:
+                description: |-
+                  ServiceNetworks specifies the service network CIDRs (e.g., ["10.96.0.0/12"]).
+                  Single-stack: one entry. Dual-stack: two entries (one IPv4, one IPv6).
+                items:
+                  maxLength: 48
+                  type: string
+                maxItems: 2
+                minItems: 1
+                type: array
+                x-kubernetes-validations:
+                - message: each entry must be a valid CIDR
+                  rule: self.all(cidr, isCIDR(cidr))
+            required:
+            - deploymentMode
+            - k8sAPIServer
+            - mtu
+            - namespace
+            - podNetworks
+            - serviceNetworks
             type: object
           status:
             description: status defines the observed state of OVNK8sOperator
