@@ -7,6 +7,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"golang.org/x/mod/semver"
@@ -37,12 +38,16 @@ type EmbeddedMode struct {
 	// Each entry must reference an EmbeddedComponent in EmbeddedConfig.Components.
 	Components []string `json:"components"`
 
-	// OptionalComponents lists components available in this mode but currently
-	// never included (opt-in mechanism deferred). Used for components that only
-	// fit a subset of clusters in a mode (e.g. ovnkubeIdentity when the user
-	// wants the CSR webhook).
+	// OptionalComponents lists components available in this mode with their
+	// default enabled state. Users can override via componentOverrides[name].enabled.
 	// +optional
-	OptionalComponents []string `json:"optionalComponents,omitempty"`
+	OptionalComponents []OptionalComponent `json:"optionalComponents,omitempty"`
+}
+
+// OptionalComponent declares an optional component with its default enabled state.
+type OptionalComponent struct {
+	Name             string `json:"name"`
+	EnabledByDefault bool   `json:"enabledByDefault"`
 }
 
 // EmbeddedComponent defines a deployable component with its images,
@@ -223,12 +228,12 @@ func (c *EmbeddedConfig) validateModes(known map[string]struct{}) error {
 			}
 			required[name] = struct{}{}
 		}
-		for _, name := range mode.OptionalComponents {
-			if _, ok := known[name]; !ok {
-				return fmt.Errorf("mode %q references undeclared optional component %q", modeName, name)
+		for _, optComp := range mode.OptionalComponents {
+			if _, ok := known[optComp.Name]; !ok {
+				return fmt.Errorf("mode %q references undeclared optional component %q", modeName, optComp.Name)
 			}
-			if _, dup := required[name]; dup {
-				return fmt.Errorf("mode %q lists component %q as both required and optional", modeName, name)
+			if _, dup := required[optComp.Name]; dup {
+				return fmt.Errorf("mode %q lists component %q as both required and optional", modeName, optComp.Name)
 			}
 		}
 	}
@@ -241,7 +246,8 @@ func (c *EmbeddedConfig) validateModes(known map[string]struct{}) error {
 // Resolution:
 //  1. Pick the mode profile by spec.deploymentMode.
 //  2. Always include the mode's required components.
-//  3. Optional components are currently excluded (opt-in mechanism deferred).
+//  3. Include optional components based on their enabledByDefault setting,
+//     overridden by componentOverrides[name].enabled when present.
 //
 // Required components are always included.
 // Single source of truth used by the renderer and the deployer DAG. Returns
@@ -252,8 +258,7 @@ func (c *EmbeddedConfig) ResolveComponents(cr *operatorv1alpha1.OVNK8sOperator) 
 		return nil, fmt.Errorf("mode %q is not declared in the embedded config", cr.Spec.DeploymentMode)
 	}
 
-	enabled := map[string]bool{}
-	// TODO - determine enabled state from CR overrides
+	enabled := extractEnabledState(cr.Spec.Components)
 
 	out := make([]EmbeddedComponent, 0, len(mode.Components)+len(mode.OptionalComponents))
 	for _, name := range mode.Components {
@@ -261,11 +266,16 @@ func (c *EmbeddedConfig) ResolveComponents(cr *operatorv1alpha1.OVNK8sOperator) 
 			out = append(out, *comp)
 		}
 	}
-	for _, name := range mode.OptionalComponents {
-		if !enabled[name] {
+	for _, optComp := range mode.OptionalComponents {
+		// Use enabledByDefault if no CR override is present
+		isEnabled := optComp.EnabledByDefault
+		if override, ok := enabled[optComp.Name]; ok {
+			isEnabled = override
+		}
+		if !isEnabled {
 			continue
 		}
-		if comp := c.GetComponent(name); comp != nil {
+		if comp := c.GetComponent(optComp.Name); comp != nil {
 			out = append(out, *comp)
 		}
 	}
@@ -280,4 +290,35 @@ func (c *EmbeddedConfig) GetComponent(resourceName string) *EmbeddedComponent {
 		}
 	}
 	return nil
+}
+
+// extractEnabledState reads the Enabled field from each optional component in ComponentsSpec.
+// Returns a map of component name (from JSON tag) to enabled state.
+func extractEnabledState(components *operatorv1alpha1.ComponentsSpec) map[string]bool {
+	enabled := make(map[string]bool)
+	if components == nil {
+		return enabled
+	}
+
+	v := reflect.ValueOf(components).Elem()
+	t := v.Type()
+
+	for i := range v.NumField() {
+		field := v.Field(i)
+		fieldType := t.Field(i)
+
+		// Get the JSON tag name (matches component resourceName)
+		jsonTag := fieldType.Tag.Get("json")
+		name, _, _ := strings.Cut(jsonTag, ",")
+
+		// Check if field is non-nil and has an Enabled field
+		if !field.IsNil() {
+			elem := field.Elem()
+			if enabledField := elem.FieldByName("Enabled"); enabledField.IsValid() && !enabledField.IsNil() {
+				enabled[name] = enabledField.Elem().Bool()
+			}
+		}
+	}
+
+	return enabled
 }
