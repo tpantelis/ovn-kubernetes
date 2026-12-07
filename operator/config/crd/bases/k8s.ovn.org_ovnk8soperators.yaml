@@ -39,6 +39,243 @@ spec:
           spec:
             description: spec defines the desired state of OVNK8sOperator
             properties:
+              components:
+                description: |-
+                  Components defines optional per-component configuration overrides.
+                  Templates use template-level fallbacks for any field left unset.
+                properties:
+                  ovnkubeControlPlane:
+                    description: |-
+                      One field per component in the release configuration, with the same names.
+                      Each field overrides only what it sets; everything else keeps the release's
+                      defaults.
+                    properties:
+                      containerImages:
+                        description: |-
+                          ContainerImages specifies container image overrides for this component.
+                          Each entry maps a logical image name to a repository, tag, and optional
+                          digest. The only supported logical name currently is "default" (covers all
+                          containers in the component). This can be extended to support multiple images.
+                        items:
+                          description: ContainerImage specifies a container image
+                            by logical name.
+                          properties:
+                            name:
+                              description: Name is the logical image name as declared
+                                by the operator's embedded config.
+                              enum:
+                              - default
+                              type: string
+                            repository:
+                              description: Repository specifies the full image repository
+                                path (e.g., "ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu").
+                              minLength: 1
+                              type: string
+                            sha256:
+                              description: |-
+                                SHA256 specifies the image digest for content-addressable verification,
+                                as 64 lowercase hex characters without the "sha256:" prefix.
+                              pattern: ^([a-f0-9]{64})?$
+                              type: string
+                            tag:
+                              description: Tag specifies the image tag.
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          - repository
+                          - tag
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      replicas:
+                        description: Replicas sets the number of ovnkube-control-plane
+                          pods. Defaults to 1 when unset.
+                        format: int32
+                        minimum: 0
+                        type: integer
+                    type: object
+                  ovnkubeIdentity:
+                    properties:
+                      containerImages:
+                        description: |-
+                          ContainerImages specifies container image overrides for this component.
+                          Each entry maps a logical image name to a repository, tag, and optional
+                          digest. The only supported logical name currently is "default" (covers all
+                          containers in the component). This can be extended to support multiple images.
+                        items:
+                          description: ContainerImage specifies a container image
+                            by logical name.
+                          properties:
+                            name:
+                              description: Name is the logical image name as declared
+                                by the operator's embedded config.
+                              enum:
+                              - default
+                              type: string
+                            repository:
+                              description: Repository specifies the full image repository
+                                path (e.g., "ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu").
+                              minLength: 1
+                              type: string
+                            sha256:
+                              description: |-
+                                SHA256 specifies the image digest for content-addressable verification,
+                                as 64 lowercase hex characters without the "sha256:" prefix.
+                              pattern: ^([a-f0-9]{64})?$
+                              type: string
+                            tag:
+                              description: Tag specifies the image tag.
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          - repository
+                          - tag
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      enabled:
+                        type: boolean
+                    type: object
+                  ovnkubeNode:
+                    properties:
+                      containerImages:
+                        description: |-
+                          ContainerImages specifies container image overrides for this component.
+                          Each entry maps a logical image name to a repository, tag, and optional
+                          digest. The only supported logical name currently is "default" (covers all
+                          containers in the component). This can be extended to support multiple images.
+                        items:
+                          description: ContainerImage specifies a container image
+                            by logical name.
+                          properties:
+                            name:
+                              description: Name is the logical image name as declared
+                                by the operator's embedded config.
+                              enum:
+                              - default
+                              type: string
+                            repository:
+                              description: Repository specifies the full image repository
+                                path (e.g., "ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu").
+                              minLength: 1
+                              type: string
+                            sha256:
+                              description: |-
+                                SHA256 specifies the image digest for content-addressable verification,
+                                as 64 lowercase hex characters without the "sha256:" prefix.
+                              pattern: ^([a-f0-9]{64})?$
+                              type: string
+                            tag:
+                              description: Tag specifies the image tag.
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          - repository
+                          - tag
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      enabled:
+                        type: boolean
+                    type: object
+                  ovnkubeNodeDpu:
+                    properties:
+                      containerImages:
+                        description: |-
+                          ContainerImages specifies container image overrides for this component.
+                          Each entry maps a logical image name to a repository, tag, and optional
+                          digest. The only supported logical name currently is "default" (covers all
+                          containers in the component). This can be extended to support multiple images.
+                        items:
+                          description: ContainerImage specifies a container image
+                            by logical name.
+                          properties:
+                            name:
+                              description: Name is the logical image name as declared
+                                by the operator's embedded config.
+                              enum:
+                              - default
+                              type: string
+                            repository:
+                              description: Repository specifies the full image repository
+                                path (e.g., "ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu").
+                              minLength: 1
+                              type: string
+                            sha256:
+                              description: |-
+                                SHA256 specifies the image digest for content-addressable verification,
+                                as 64 lowercase hex characters without the "sha256:" prefix.
+                              pattern: ^([a-f0-9]{64})?$
+                              type: string
+                            tag:
+                              description: Tag specifies the image tag.
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          - repository
+                          - tag
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                    type: object
+                  ovnkubeNodeDpuHost:
+                    properties:
+                      containerImages:
+                        description: |-
+                          ContainerImages specifies container image overrides for this component.
+                          Each entry maps a logical image name to a repository, tag, and optional
+                          digest. The only supported logical name currently is "default" (covers all
+                          containers in the component). This can be extended to support multiple images.
+                        items:
+                          description: ContainerImage specifies a container image
+                            by logical name.
+                          properties:
+                            name:
+                              description: Name is the logical image name as declared
+                                by the operator's embedded config.
+                              enum:
+                              - default
+                              type: string
+                            repository:
+                              description: Repository specifies the full image repository
+                                path (e.g., "ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu").
+                              minLength: 1
+                              type: string
+                            sha256:
+                              description: |-
+                                SHA256 specifies the image digest for content-addressable verification,
+                                as 64 lowercase hex characters without the "sha256:" prefix.
+                              pattern: ^([a-f0-9]{64})?$
+                              type: string
+                            tag:
+                              description: Tag specifies the image tag.
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          - repository
+                          - tag
+                          type: object
+                        type: array
+                        x-kubernetes-list-map-keys:
+                        - name
+                        x-kubernetes-list-type: map
+                      enabled:
+                        type: boolean
+                    type: object
+                type: object
               deploymentMode:
                 description: |-
                   DeploymentMode selects the operator's deployment topology.

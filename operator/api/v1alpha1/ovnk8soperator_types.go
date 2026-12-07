@@ -106,6 +106,68 @@ type OVNK8sOperatorSpec struct {
 	// +kubebuilder:default=true
 	// +optional
 	PropagateImagePullSecrets *bool `json:"propagateImagePullSecrets,omitempty"`
+
+	// Components defines optional per-component configuration overrides.
+	// Templates use template-level fallbacks for any field left unset.
+	// +optional
+	Components *ComponentsSpec `json:"components,omitempty"`
+}
+
+type ComponentsSpec struct {
+	// One field per component in the release configuration, with the same names.
+	// Each field overrides only what it sets; everything else keeps the release's
+	// defaults.
+	OVNKubeControlPlane *ControlPlaneSpec      `json:"ovnkubeControlPlane,omitempty"`
+	OVNKubeIdentity     *OptionalComponentSpec `json:"ovnkubeIdentity,omitempty"`
+	OVNKubeNode         *OptionalComponentSpec `json:"ovnkubeNode,omitempty"`
+	OVNKubeNodeDPUHost  *OptionalComponentSpec `json:"ovnkubeNodeDpuHost,omitempty"`
+	OVNKubeNodeDPU      *ComponentSpec         `json:"ovnkubeNodeDpu,omitempty"`
+}
+
+type ComponentSpec struct {
+	// ContainerImages specifies container image overrides for this component.
+	// Each entry maps a logical image name to a repository, tag, and optional
+	// digest. The only supported logical name currently is "default" (covers all
+	// containers in the component). This can be extended to support multiple images.
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	ContainerImages []ContainerImage `json:"containerImages,omitempty"`
+}
+
+type ControlPlaneSpec struct {
+	ComponentSpec `json:",inline"`
+
+	// Replicas sets the number of ovnkube-control-plane pods. Defaults to 1 when unset.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	Replicas *int32 `json:"replicas,omitempty"`
+}
+
+type OptionalComponentSpec struct {
+	ComponentSpec `json:",inline"`
+	Enabled       *bool `json:"enabled,omitempty"`
+}
+
+// ContainerImage specifies a container image by logical name.
+type ContainerImage struct {
+	// Name is the logical image name as declared by the operator's embedded config.
+	// +kubebuilder:validation:Enum=default
+	Name string `json:"name"`
+
+	// Repository specifies the full image repository path (e.g., "ghcr.io/ovn-kubernetes/ovn-kubernetes/ovn-kube-ubuntu").
+	// +kubebuilder:validation:MinLength=1
+	Repository string `json:"repository"`
+
+	// Tag specifies the image tag.
+	// +kubebuilder:validation:MinLength=1
+	Tag string `json:"tag"`
+
+	// SHA256 specifies the image digest for content-addressable verification,
+	// as 64 lowercase hex characters without the "sha256:" prefix.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^([a-f0-9]{64})?$`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // PodNetworkEntry defines the pod network CIDR and per-node host prefix.
