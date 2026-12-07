@@ -21,7 +21,8 @@ var _ = Describe("parseAndValidateConfig", func() {
 		Expect(config.Modes).To(HaveKey(operatorv1alpha1.DeploymentModeStandard))
 		Expect(config.Modes[operatorv1alpha1.DeploymentModeStandard].Components).To(ConsistOf(
 			component.OvnkubeControlPlane, component.OvnkubeNode))
-		Expect(config.Modes[operatorv1alpha1.DeploymentModeStandard].OptionalComponents).To(ConsistOf(component.OvnkubeIdentity))
+		Expect(config.Modes[operatorv1alpha1.DeploymentModeStandard].OptionalComponents).To(ConsistOf(
+			OptionalComponent{Name: component.OvnkubeIdentity, EnabledByDefault: true}))
 
 		cpComp := config.GetComponent(component.OvnkubeControlPlane)
 		Expect(cpComp).NotTo(BeNil())
@@ -200,7 +201,9 @@ minUpgradeVersion: "1.0.0"
 modes:
   standard:
     components: [ovnkubeControlPlane, ovnkubeNode]
-    optionalComponents: [ovnkubeIdentity]
+    optionalComponents:
+      - name: ovnkubeIdentity
+        enabledByDefault: true
 components:
   - resourceName: ovnkubeControlPlane
     resourceType: Deployment
@@ -268,7 +271,8 @@ version: "1.2.0"
 modes:
   standard:
     components: [ovnkubeNode]
-    optionalComponents: [nonexistent]
+    optionalComponents:
+      - name: nonexistent
 components:
   - resourceName: ovnkubeNode
     resourceType: DaemonSet
@@ -279,7 +283,8 @@ version: "1.2.0"
 modes:
   standard:
     components: [ovnkubeNode]
-    optionalComponents: [ovnkubeNode]
+    optionalComponents:
+      - name: ovnkubeNode
 components:
   - resourceName: ovnkubeNode
     resourceType: DaemonSet

@@ -23,6 +23,11 @@ func newEmbeddedConfig() *defaults.EmbeddedConfig {
 		Modes: map[operatorv1alpha1.DeploymentMode]defaults.EmbeddedMode{
 			operatorv1alpha1.DeploymentModeStandard: {
 				Components: []string{component.OvnkubeControlPlane, component.OvnkubeNode},
+				OptionalComponents: []defaults.OptionalComponent{
+					{
+						Name: component.OvnkubeIdentity,
+					},
+				},
 			},
 		},
 		Components: []defaults.EmbeddedComponent{
@@ -49,6 +54,18 @@ func newEmbeddedConfig() *defaults.EmbeddedConfig {
 				},
 				ContainerImageMapping: map[string][]string{
 					defaults.DefaultImageName: {"nbOvsdb", "sbOvsdb", "ovnNorthd", "ovnController", "ovnkubeController"},
+				},
+			},
+			{
+				ResourceName: component.OvnkubeIdentity,
+				ResourceType: "Deployment",
+				ContainerImages: []defaults.EmbeddedContainerImage{
+					{
+						Name: defaults.DefaultImageName, Repository: "example.io/ovnkube", Tag: "v1.1",
+					},
+				},
+				ContainerImageMapping: map[string][]string{
+					defaults.DefaultImageName: {"ovnkubeIdentity"},
 				},
 			},
 		},

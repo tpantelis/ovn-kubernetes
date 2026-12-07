@@ -78,7 +78,7 @@ func (r *TemplateRenderer) RenderAllTemplates(cr *operatorv1alpha1.OVNK8sOperato
 		componentManifests[component.Global] = globalManifests
 	}
 
-	// Resolve component set from the CR's deploymentMode
+	// Resolve component set from the CR's deploymentMode + component overrides
 	resolved, err := r.embeddedConfig.ResolveComponents(cr)
 	if err != nil {
 		return nil, fmt.Errorf("resolve components for mode %q: %w", cr.Spec.DeploymentMode, err)
@@ -126,7 +126,7 @@ func (r *TemplateRenderer) buildTemplateData(cr *operatorv1alpha1.OVNK8sOperator
 	globalMap["podNetworkCIDR"] = buildPodNetworkCIDR(cr.Spec.PodNetworks)
 	globalMap["serviceNetworkCIDR"] = strings.Join(cr.Spec.ServiceNetworks, ",")
 
-	// Component data — images from embedded config (CR overrides deferred).
+	// Component data — images resolved from embedded config + CR overrides.
 	// Iterates the resolved component set so disabled/out-of-mode components
 	// don't leak into template data.
 	resolved, err := r.embeddedConfig.ResolveComponents(cr)
@@ -135,7 +135,7 @@ func (r *TemplateRenderer) buildTemplateData(cr *operatorv1alpha1.OVNK8sOperator
 	}
 	resolvedNames := make([]string, 0, len(resolved))
 	for _, comp := range resolved {
-		compData, err := r.buildComponentData(&comp)
+		compData, err := r.buildComponentData(&comp, globalMap)
 		if err != nil {
 			return nil, fmt.Errorf("failed to build data for component %s: %w", comp.ResourceName, err)
 		}
@@ -158,36 +158,65 @@ func (r *TemplateRenderer) buildTemplateData(cr *operatorv1alpha1.OVNK8sOperator
 	return data, nil
 }
 
-// buildComponentData creates the template data for a single component by:
-// 1. Reading container images from embedded config (CR overrides deferred)
-// 2. Applying containerImageMapping to get per-container image data
-func (r *TemplateRenderer) buildComponentData(comp *defaults.EmbeddedComponent) (map[string]any, error) {
+// buildComponentData creates the template data for a single component:
+// 1. Builds base from embedded config defaults
+// 2. Overlays component-specific overrides from CR (images, replicas, etc.)
+// 3. Applies containerImageMapping to transform logical images into per-container data
+func (r *TemplateRenderer) buildComponentData(comp *defaults.EmbeddedComponent, globalMap map[string]any) (map[string]any, error) {
 	compData := make(map[string]any)
 
-	// Read images from embedded config
-	imagesByLogicalName := make(map[string]defaults.EmbeddedContainerImage)
+	// Start with embedded defaults - convert structs to maps
+	imagesByLogicalName := make(map[string]map[string]any)
 	for _, img := range comp.ContainerImages {
-		imagesByLogicalName[img.Name] = img
-	}
-
-	// Apply containerImageMapping: logical image → container names
-	for logicalName, containerNames := range comp.ContainerImageMapping {
-		img, ok := imagesByLogicalName[logicalName]
-		if !ok {
-			return nil, fmt.Errorf("component %q: containerImageMapping references logical image %q, "+
-				"but no matching containerImage was found in embedded config", comp.ResourceName, logicalName)
-		}
-
-		imageMap := map[string]any{
+		imagesByLogicalName[img.Name] = map[string]any{
 			"repository": img.Repository,
 			"tag":        img.Tag,
 			"sha256":     img.SHA256,
 		}
+	}
+
+	// Overlay from globalMap - single pass through overrides
+	if componentsMap, ok := globalMap["components"].(map[string]any); ok {
+		if overrideMap, ok := componentsMap[comp.ResourceName].(map[string]any); ok {
+			for key, value := range overrideMap {
+				if key == "containerImages" {
+					// Special handling: iterate array and use maps directly
+					if imagesArray, ok := value.([]any); ok {
+						for _, imgData := range imagesArray {
+							if imgMap, ok := imgData.(map[string]any); ok {
+								imagesByLogicalName[imgMap["name"].(string)] = imgMap
+							}
+						}
+					}
+				} else {
+					// Direct overlay for other fields (replicas, enabled, etc.)
+					compData[key] = value
+				}
+			}
+		}
+	}
+
+	// Apply containerImageMapping to build per-container image data
+	for logicalName, containerNames := range comp.ContainerImageMapping {
+		imageMap, ok := imagesByLogicalName[logicalName]
+		if !ok {
+			return nil, fmt.Errorf("component %q: containerImageMapping references logical image %q, "+
+				"but no matching containerImage was found in embedded config or CR overrides", comp.ResourceName, logicalName)
+		}
+
+		// Render full image string: repository:tag[@sha256:digest]
+		imageStr := fmt.Sprintf("%s:%s", imageMap["repository"], imageMap["tag"])
+		if sha256, ok := imageMap["sha256"].(string); ok && sha256 != "" {
+			imageStr += "@sha256:" + sha256
+		}
 
 		for _, containerName := range containerNames {
-			compData[containerName] = map[string]any{
-				"image": imageMap,
+			containerData, ok := compData[containerName].(map[string]any)
+			if !ok {
+				containerData = make(map[string]any)
+				compData[containerName] = containerData
 			}
+			containerData["image"] = imageStr
 		}
 	}
 
