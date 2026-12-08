@@ -133,6 +133,10 @@ type ComponentSpec struct {
 	// +listType=map
 	// +listMapKey=name
 	ContainerImages []ContainerImage `json:"containerImages,omitempty"`
+
+	// NodePlacement defines scheduling constraints for this component's pods.
+	// +optional
+	NodePlacement *NodePlacement `json:"nodePlacement,omitempty"`
 }
 
 type ControlPlaneSpec struct {
@@ -168,6 +172,22 @@ type ContainerImage struct {
 	// +optional
 	// +kubebuilder:validation:Pattern=`^([a-f0-9]{64})?$`
 	SHA256 string `json:"sha256,omitempty"`
+}
+
+// NodePlacement defines scheduling constraints for component pods.
+// Uses standard Kubernetes types for full scheduling expressiveness.
+type NodePlacement struct {
+	// NodeSelector is a selector which must match a node's labels for the pod to be scheduled on that node.
+	// +optional
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
+
+	// Affinity specifies the pod's scheduling constraints.
+	// +optional
+	Affinity *corev1.Affinity `json:"affinity,omitempty"`
+
+	// Tolerations specifies the pod's tolerations.
+	// +optional
+	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
 }
 
 // PodNetworkEntry defines the pod network CIDR and per-node host prefix.

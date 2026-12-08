@@ -106,7 +106,7 @@ func testRenderAllTemplates() {
 			}
 		})
 
-		It("should render image without digest", func() {
+		It("should render the image", func() {
 			manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 			Expect(err).ToNot(HaveOccurred())
 
@@ -141,6 +141,53 @@ func testRenderAllTemplates() {
 		})
 	})
 
+	When("the CR overrides a component NodePlacement", func() {
+		BeforeEach(func() {
+			t.operatorCR.Spec.Components.OVNKubeNode = &operatorv1alpha1.OptionalComponentSpec{
+				ComponentSpec: operatorv1alpha1.ComponentSpec{
+					NodePlacement: &operatorv1alpha1.NodePlacement{
+						NodeSelector: map[string]string{
+							"kubernetes.io/arch": "amd64",
+						},
+						Affinity: &corev1.Affinity{
+							NodeAffinity: &corev1.NodeAffinity{
+								RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{
+									NodeSelectorTerms: []corev1.NodeSelectorTerm{
+										{
+											MatchExpressions: []corev1.NodeSelectorRequirement{
+												{
+													Key:      "k8s.ovn.org/dpu",
+													Operator: corev1.NodeSelectorOpDoesNotExist,
+												},
+											},
+										},
+									},
+								},
+							},
+						},
+						Tolerations: []corev1.Toleration{
+							{
+								Key:      "node.kubernetes.io/not-ready",
+								Operator: corev1.TolerationOpExists,
+								Effect:   corev1.TaintEffectNoExecute,
+							},
+						},
+					},
+				},
+			}
+		})
+
+		It("should render the node placement fields", func() {
+			manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+			Expect(err).ToNot(HaveOccurred())
+
+			daemonSet := getRenderedManifestContents(manifests[component.OvnkubeNode], "DaemonSet", &appsv1.DaemonSet{})
+			Expect(daemonSet.Spec.Template.Spec.NodeSelector).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.NodeSelector))
+			Expect(daemonSet.Spec.Template.Spec.Affinity).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.Affinity))
+			Expect(daemonSet.Spec.Template.Spec.Tolerations).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.Tolerations))
+		})
+	})
+	
 	When("a resolved component has no template directory", func() {
 		BeforeEach(func() {
 			Expect(os.RemoveAll(filepath.Join(t.tempDir, component.OvnkubeNode))).To(Succeed())
@@ -276,6 +323,21 @@ kind: DaemonSet
 metadata:
   name: ovnkube-node
   namespace: {{ .global.namespace }}
+spec:
+  template:
+    spec:
+      nodeSelector:
+      {{- with get .ovnkubeNode "nodePlacement" "nodeSelector" }}
+{{ toYaml . | indent 8 }}
+      {{- end }}
+      affinity:
+      {{- with get .ovnkubeNode "nodePlacement" "affinity" }}
+{{ toYaml . | indent 8 }}
+      {{- end }}
+      tolerations:
+      {{- with get .ovnkubeNode "nodePlacement" "tolerations" }}
+{{ toYaml . | indent 8 }}
+      {{- end }}
 `
 	NodeIdentityDeploymentYAML = `
 apiVersion: apps/v1
