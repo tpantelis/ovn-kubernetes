@@ -141,6 +141,25 @@ func testRenderAllTemplates() {
 		})
 	})
 
+	When("the CR explicitly disables an optional component already disabled by default", func() {
+		BeforeEach(func() {
+			t.operatorCR.Spec.Components.OVNKubeIdentity = &operatorv1alpha1.OptionalComponentSpec{
+				Enabled: new(false),
+			}
+		})
+
+		It("should omit it from template data and from the manifests", func() {
+			manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(manifests).ToNot(HaveKey(component.OvnkubeIdentity))
+
+			// The RBAC rule for ovnkubeIdentity should not be present.
+			clusterRole := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "ClusterRole", &rbacv1.ClusterRole{})
+			Expect(clusterRole.Rules).To(BeEmpty())
+		})
+	})
+
 	When("the CR overrides a component NodePlacement", func() {
 		BeforeEach(func() {
 			t.operatorCR.Spec.Components.OVNKubeNode = &operatorv1alpha1.OptionalComponentSpec{
@@ -187,7 +206,7 @@ func testRenderAllTemplates() {
 			Expect(daemonSet.Spec.Template.Spec.Tolerations).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.Tolerations))
 		})
 	})
-	
+
 	When("a resolved component has no template directory", func() {
 		BeforeEach(func() {
 			Expect(os.RemoveAll(filepath.Join(t.tempDir, component.OvnkubeNode))).To(Succeed())
@@ -275,7 +294,7 @@ var (
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: {{ .global.namespace }}
+  name: {{ .namespace }}
 `
 
 	ControlPlaneDeploymentYAML = `
@@ -283,15 +302,15 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ovnkube-control-plane
-  namespace: {{ .global.namespace }}
+  namespace: {{ .namespace }}
 spec:
-  replicas: {{ .ovnkubeControlPlane.replicas }}
+  replicas: {{ .components.ovnkubeControlPlane.replicas }}
   template:
     spec:
       containers:
       - name: ovnkube-cluster-manager
-        image: {{ .ovnkubeControlPlane.ovnkubeClusterManager.image }}
-      {{- with .global.imagePullSecrets }}
+        image: {{ .components.ovnkubeControlPlane.containers.ovnkubeClusterManager.image }}
+      {{- with .imagePullSecrets }}
       imagePullSecrets:
 {{ toYaml . | indent 6 }}
       {{- end }}
@@ -302,7 +321,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
     name: ovnkube-cluster-manager
-    namespace: {{ .global.namespace }}
+    namespace: {{ .namespace }}
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -310,7 +329,7 @@ kind: ClusterRole
 metadata:
     name: ovnkube-cluster-manager
 rules:
-    {{- if has "ovnkubeIdentity" .global.components }}
+    {{- if hasKey .components "ovnkubeIdentity" }}
     - apiGroups: ["certificates.k8s.io"]
       resources: ["certificatesigningrequests"]
       verbs: ["get"]
@@ -322,20 +341,20 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: ovnkube-node
-  namespace: {{ .global.namespace }}
+  namespace: {{ .namespace }}
 spec:
   template:
     spec:
       nodeSelector:
-      {{- with get .ovnkubeNode "nodePlacement" "nodeSelector" }}
+      {{- with get .components.ovnkubeNode "nodePlacement" "nodeSelector" }}
 {{ toYaml . | indent 8 }}
       {{- end }}
       affinity:
-      {{- with get .ovnkubeNode "nodePlacement" "affinity" }}
+      {{- with get .components.ovnkubeNode "nodePlacement" "affinity" }}
 {{ toYaml . | indent 8 }}
       {{- end }}
       tolerations:
-      {{- with get .ovnkubeNode "nodePlacement" "tolerations" }}
+      {{- with get .components.ovnkubeNode "nodePlacement" "tolerations" }}
 {{ toYaml . | indent 8 }}
       {{- end }}
 `
@@ -344,12 +363,12 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ovnkube-identity
-  namespace: {{ .global.namespace }}
+  namespace: {{ .namespace }}
 spec:
   template:
     spec:
       containers:
       - name: ovnkube-identity
-        image: {{ .ovnkubeIdentity.ovnkubeIdentity.image }}
+        image: {{ .components.ovnkubeIdentity.containers.ovnkubeIdentity.image }}
 `
 )
