@@ -329,8 +329,12 @@ Kubernetes API types for the `OVNK8sOperator` CRD. Defines the spec fields, kube
 
 **Key types:**
 - `OVNK8sOperator` - Main CR type
-- `OVNK8sOperatorSpec` - Configuration: namespace, deploymentMode, networks, MTU, imagePullSecrets
+- `OVNK8sOperatorSpec` - Configuration: namespace, deploymentMode, networks, MTU, imagePullSecrets, components
 - `PodNetworkEntry` - Pod network CIDR with per-node host prefix
+- `ComponentsSpec` - Per-component overrides: enabled state, container images
+- `OptionalComponentSpec` - Extends ComponentSpec with `enabled` field for optional components
+- `ComponentSpec` - Container image overrides for a component
+- `ContainerImage` - Image override by logical name (repository, tag, sha256)
 
 **Validation rules:**
 - `namespace` - DNS label pattern, immutable after creation
@@ -378,7 +382,9 @@ The `applyImageDefaults()` function overrides the "default" image in `config.yam
 1. User specifies `deploymentMode` in CR (standard or dpu)
 2. `ResolveComponents(cr)` returns the component list for that mode
 3. Required components are always included
-4. Optional components are currently never resolved (opt-in via CR and `enabledByDefault` deferred to future PR)
+4. Optional components use `enabledByDefault` from config, overridden by `spec.components.<name>.enabled` in CR
+   - `enabledByDefault: true` - Component deployed unless `spec.components.<name>.enabled: false`
+   - `enabledByDefault: false` - Component not deployed unless `spec.components.<name>.enabled: true`
 
 ### `internal/render`
 
@@ -387,7 +393,7 @@ Template-based manifest renderer that generates Kubernetes YAML from Go template
 **Purpose:**
 - Render all component manifests from `templates/` directory
 - Build template data from CR spec + embedded defaults
-- Read container images from embedded config and provide as repository/tag/sha256 maps (CR overrides deferred)
+- Resolve container images: embedded defaults + CR overrides → repository/tag/sha256 maps
 - Split multi-document YAML files into individual `RenderedManifest` objects
 
 **Key files:**
@@ -438,16 +444,14 @@ ovnkubeNode:
       sha256: ""
 ```
 
-**Container image resolution (current implementation):**
-1. Read **embedded defaults** from `config.yaml` (or build-time stamps from `images.go`)
-2. Use `containerImageMapping` to map logical image names to container names
-3. Build image map with `repository`, `tag`, and `sha256` fields
-4. Inject into template data as `.<componentName>.<containerName>.image`
+**Container image resolution:**
+1. Start with **embedded defaults** from `config.yaml` (or build-time stamps from `images.go`)
+2. Apply **CR overrides** from `spec.components.<componentName>.containerImages` by logical name
+3. Use `containerImageMapping` to map logical image names to container names
+4. Build image map with `repository`, `tag`, and `sha256` fields
+5. Inject into template data as `.<componentName>.<containerName>.image`
 
-CR-based image overrides (`spec.components.*.containerImages`) are deferred to a future PR.
-Currently, `buildComponentData` reads only from the embedded config.
-
-Example (current behavior):
+Example with CR override:
 ```yaml
 # config.yaml defines:
 containerImages:
@@ -457,13 +461,23 @@ containerImages:
 containerImageMapping:
   default: [ovnkubeClusterManager, ovnkubeController]
 
-# Result in template data:
+# CR overrides:
+spec:
+  components:
+    ovnkubeControlPlane:
+      containerImages:
+        - name: default
+          repository: quay.io/custom/ovn-kubernetes
+          tag: v1.2.3
+          sha256: abc123...
+
+# Result in template data (CR override wins):
 ovnkubeControlPlane:
   ovnkubeClusterManager:
     image:
-      repository: "ghcr.io/ovn-org/ovn-kubernetes"
-      tag: "master"
-      sha256: ""
+      repository: "quay.io/custom/ovn-kubernetes"
+      tag: "v1.2.3"
+      sha256: "abc123..."
 ```
 
 **Template functions:**
