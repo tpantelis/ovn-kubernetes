@@ -335,12 +335,36 @@ Kubernetes API types for the `OVNK8sOperator` CRD. Defines the spec fields, kube
 - `OptionalComponentSpec` - Extends ComponentSpec with `enabled` field for optional components
 - `ComponentSpec` - Container image overrides for a component
 - `ContainerImage` - Image override by logical name (repository, tag, sha256)
+- `FeatureGates` - OVN-Kubernetes feature gates; see below
 
 **Validation rules:**
 - `namespace` - DNS label pattern, immutable after creation
 - `deploymentMode` - Enum (standard/dpu), immutable after creation
 - `serviceNetworks` - Dual-stack requires one IPv4 and one IPv6 CIDR
 - `podNetworks[*].hostPrefix` - Must be larger than CIDR prefix; IPv4 max /32, IPv6 must be /64
+- `featureGates.interconnect.v4/v6TransitSwitchSubnet` - Must be a CIDR of the matching family
+
+**Feature gates:**
+
+`spec.featureGates` uses pointer presence rather than booleans: a non-nil field
+enables the gate, an omitted field disables it. Gates with no configuration use
+`*EmptyConfig`; gates with configuration use a typed struct. Related gates are
+nested under a group (`userDefinedNetworks`, `routing`, `egress`,
+`networkPolicy`).
+
+Setting a group enables only what is inside it, with one exception:
+`userDefinedNetworks` is itself a gate, so its presence enables UDN.
+
+```yaml
+spec:
+  featureGates:
+    egress:
+      firewall: {}                      # enabled, no config
+      ip:
+        healthCheckPort: 9107           # enabled, with config
+    interconnect:
+      v4TransitSwitchSubnet: 100.88.0.0/16
+```
 
 ### `internal/component`
 
@@ -414,42 +438,64 @@ templates/
 ```
 
 **Template data structure:**
-Templates receive a map with CR fields under `.global` and component data at top level:
+Templates receive a flat map: the CR spec marshalled to JSON (so keys are the
+spec's json tags), plus computed fields, with per-component data under
+`components`.
 ```yaml
-# .global - CR spec fields (via structToMap)
-global:
-  namespace: "ovn-kubernetes"
-  deploymentMode: "standard"
-  k8sAPIServer: "https://172.25.0.2:6443"
-  mtu: 1400
-  imagePullSecrets: [{name: "my-secret"}]
-  
-  # Computed fields
-  podNetworkCIDR: "10.244.0.0/16/24,fd00::/48/64"      # Comma-separated CIDR/hostPrefix
-  serviceNetworkCIDR: "10.96.0.0/16,fd00:10:96::/112"  # Comma-separated service CIDRs
-  components: ["ovnkubeControlPlane", "ovnkubeNode"]   # Resolved component names
+# CR spec fields, at top level (via structToMap)
+namespace: "ovn-kubernetes"
+deploymentMode: "standard"
+k8sAPIServer: "https://172.25.0.2:6443"
+mtu: 1400
+imagePullSecrets: [{name: "my-secret"}]
 
-# Component data at top level - image as a map of repository/tag/sha256
-ovnkubeControlPlane:
-  ovnkubeClusterManager:
-    image:
-      repository: "ghcr.io/ovn-org/ovn-kubernetes"
-      tag: "master"
-      sha256: ""
-ovnkubeNode:
-  ovnkubeController:
-    image:
-      repository: "ghcr.io/ovn-org/ovn-kubernetes"
-      tag: "master"
-      sha256: ""
+# Computed fields
+podNetworkCIDR: "10.244.0.0/16/24,fd00::/48/64"      # Comma-separated CIDR/hostPrefix
+serviceNetworkCIDR: "10.96.0.0/16,fd00:10:96::/112"  # Comma-separated service CIDRs
+
+# Feature gates, exactly as spec.featureGates declares them. The renderer
+# does not transform this tree; omitted gates are simply absent.
+featureGates:
+  egress:
+    firewall: {}                                     # enabled, no configuration
+  interconnect:
+    v4TransitSwitchSubnet: "100.88.0.0/16"
+
+# Per-component data. Starts as spec.components (the user's overrides) and is
+# enhanced in place with a resolved `image` string per container.
+components:
+  ovnkubeControlPlane:
+    ovnkubeClusterManager:
+      image: "ghcr.io/ovn-org/ovn-kubernetes:master"
+  ovnkubeNode:
+    ovnkubeController:
+      image: "ghcr.io/ovn-org/ovn-kubernetes:master@sha256:abc123..."
 ```
+
+A gate is enabled by being present, so templates test it with `hasKey` and read
+its settings with `get`. Both are nil-safe at any depth: if the CR sets no
+feature gates at all, `hasKey` is false and `get` returns `""`, so a template
+default takes over.
+
+```gotemplate
+{{ if hasKey .featureGates.egress "firewall" }}enable-egress-firewall=true{{ end }}
+{{ or (get .featureGates "interconnect" "v4TransitSwitchSubnet") "100.88.0.0/16" }}
+```
+
+The renderer deliberately knows nothing about individual gates — it cannot tell
+a nested gate from a gate's configuration, and does not need to. Whoever adds a
+gate to the `FeatureGates` type also writes the template that consumes it, and
+the two agree because both follow the CR's own structure. Nest a gate under a
+parent when it is only meaningful with that parent enabled: the type then makes
+the invalid combination unrepresentable, which is a guarantee no validation
+rule has to re-state.
 
 **Container image resolution:**
 1. Start with **embedded defaults** from `config.yaml` (or build-time stamps from `images.go`)
 2. Apply **CR overrides** from `spec.components.<componentName>.containerImages` by logical name
 3. Use `containerImageMapping` to map logical image names to container names
-4. Build image map with `repository`, `tag`, and `sha256` fields
-5. Inject into template data as `.<componentName>.<containerName>.image`
+4. Render the full image string: `repository:tag[@sha256:digest]`
+5. Inject into template data as `.components.<componentName>.<containerName>.image`
 
 Example with CR override:
 ```yaml
@@ -472,17 +518,15 @@ spec:
           sha256: abc123...
 
 # Result in template data (CR override wins):
-ovnkubeControlPlane:
-  ovnkubeClusterManager:
-    image:
-      repository: "quay.io/custom/ovn-kubernetes"
-      tag: "v1.2.3"
-      sha256: "abc123..."
+components:
+  ovnkubeControlPlane:
+    ovnkubeClusterManager:
+      image: "quay.io/custom/ovn-kubernetes:v1.2.3@sha256:abc123..."
 ```
 
 **Template functions:**
-- `has(needle, haystack)` - Check if string is in list (e.g., `{{ if has "ovnkubeIdentity" .global.components }}`)
-- `get(data, keys...)` - Safe nested map traversal, returns "" if any key missing (e.g., `{{ get .global.featureGateConfig "interconnect" "v4TransitSwitchSubnet" }}`)
+- `hasKey(map, key)` - Check if a key exists in a map; how both optional components and feature gates are tested (e.g., `{{ if hasKey .components "ovnkubeIdentity" }}`, `{{ if hasKey .featureGates.egress "firewall" }}`)
+- `get(data, keys...)` - Safe nested map traversal, returns "" if any key missing (e.g., `{{ get .featureGates "interconnect" "v4TransitSwitchSubnet" }}`)
 - `toYaml(value)` - Serialize value to YAML string
 - `indent(spaces, str)` - Prepend each line with N spaces
 - `b64enc(str)` / `b64dec(str)` - Base64 encoding/decoding

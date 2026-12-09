@@ -13,7 +13,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"text/template"
 
@@ -123,6 +122,12 @@ func (r *TemplateRenderer) buildTemplateData(cr *operatorv1alpha1.OVNK8sOperator
 	// Pre-compute comma-separated network CIDRs for templates
 	dataMap["podNetworkCIDR"] = buildPodNetworkCIDR(cr.Spec.PodNetworks)
 	dataMap["serviceNetworkCIDR"] = strings.Join(cr.Spec.ServiceNetworks, ",")
+
+	// Note that spec.featureGates needs no special handling: structToMap
+	// already exposes the tree at .featureGates exactly as the CR declares it,
+	// and templates navigate it with hasKey (a gate is present) and get (its
+	// settings). Keeping the shapes identical means the renderer never has to
+	// know which fields are gates and which are their configuration.
 
 	// Component data — images resolved from embedded config + CR overrides.
 	// Iterates the resolved component set so disabled/out-of-mode components
@@ -325,23 +330,10 @@ func templateFuncs(templatesDir string) template.FuncMap {
 			}
 			return string(data)
 		},
-		"has": func(needle string, haystack any) bool {
-			switch h := haystack.(type) {
-			case []any:
-				for _, v := range h {
-					if str, ok := v.(string); ok && str == needle {
-						return true
-					}
-				}
-			case []string:
-				if slices.Contains(h, needle) {
-					return true
-				}
-			}
-			return false
-		},
-		// hasKey checks if a key exists in a map.
-		// Usage: {{ if hasKey .global.components "ovnkubeIdentity" }}
+		// hasKey checks if a key exists in a map. Template data mirrors the CR,
+		// so presence is how both optional components and feature gates are
+		// tested: {{ if hasKey .components "ovnkubeIdentity" }},
+		// {{ if hasKey .featureGates.egress "firewall" }}.
 		"hasKey": func(m any, key string) bool {
 			if mapVal, ok := m.(map[string]any); ok {
 				_, exists := mapVal[key]
@@ -369,7 +361,7 @@ func templateFuncs(templatesDir string) template.FuncMap {
 }
 
 // get safely traverses nested maps by keys, returning "" if any key is missing.
-// Usage: get .global.featureGateConfig "interconnect" "v4TransitSwitchSubnet"
+// Usage: get .featureGates "interconnect" "v4TransitSwitchSubnet"
 func getTemplateFunc(data any, keys ...string) any {
 	current := data
 	for _, key := range keys {
@@ -428,14 +420,24 @@ func (r *TemplateRenderer) splitYAMLDocuments(yamlContent string) ([]string, err
 
 // structToMap converts any struct to map[string]any using JSON marshaling.
 // JSON tags determine the key names. Nil/omitempty fields are excluded.
+//
+// Numbers decode as json.Number, not float64, so that templates print them as
+// the CR wrote them. Go formats a float64 in scientific notation from 1e6 up,
+// which would render a 4-byte BGP AS number of 4200000000 as "4.2e+09" and an
+// lflow cache limit of 1048576 as "1.048576e+06" — neither of which the
+// consuming component can parse. json.Number is a string type, so it prints
+// verbatim; nothing in the templates does arithmetic on these values.
 func structToMap(obj any) (map[string]any, error) {
 	jsonBytes, err := json.Marshal(obj)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal struct: %w", err)
 	}
 
+	decoder := json.NewDecoder(bytes.NewReader(jsonBytes))
+	decoder.UseNumber()
+
 	var result map[string]any
-	if err := json.Unmarshal(jsonBytes, &result); err != nil {
+	if err := decoder.Decode(&result); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal to map: %w", err)
 	}
 

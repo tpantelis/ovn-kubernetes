@@ -5178,6 +5178,197 @@ spec:
                 - message: spec.deploymentMode is immutable; delete and recreate the
                     CR to change topology
                   rule: self == oldSelf
+              featureGates:
+                description: |-
+                  FeatureGates defines OVN-Kubernetes feature gates to enable.
+                  Each gate is a typed pointer field. Presence (non-nil) enables the gate;
+                  absence (nil/omitted) disables it.
+                properties:
+                  dnsNameResolver:
+                    description: DNSNameResolver enables the DNSNameResolver CRD.
+                    type: object
+                  egress:
+                    description: |-
+                      Egress groups the egress-related gates. Setting the group alone
+                      enables nothing; enable the individual gates inside it.
+                    properties:
+                      firewall:
+                        description: Firewall enables EgressFirewall CRD support.
+                        type: object
+                      ip:
+                        description: IP enables EgressIP CRD support.
+                        properties:
+                          healthCheckPort:
+                            description: HealthCheckPort specifies the port used for
+                              EgressIP node health checks.
+                            format: int32
+                            maximum: 65535
+                            minimum: 1
+                            type: integer
+                        type: object
+                      qos:
+                        description: Qos enables EgressQoS CRD support.
+                        type: object
+                      service:
+                        description: Service enables EgressService CRD support.
+                        type: object
+                    type: object
+                  hybridOverlay:
+                    description: HybridOverlay enables hybrid overlay networking.
+                    type: object
+                  interconnect:
+                    description: Interconnect enables multi-zone interconnect.
+                    properties:
+                      v4TransitSwitchSubnet:
+                        description: V4TransitSwitchSubnet specifies the IPv4 transit
+                          switch subnet for inter-zone communication.
+                        type: string
+                        x-kubernetes-validations:
+                        - message: must be a valid IPv4 CIDR
+                          rule: self == '' || (isCIDR(self) && cidr(self).ip().family()
+                            == 4)
+                      v6TransitSwitchSubnet:
+                        description: V6TransitSwitchSubnet specifies the IPv6 transit
+                          switch subnet for inter-zone communication.
+                        type: string
+                        x-kubernetes-validations:
+                        - message: must be a valid IPv6 CIDR
+                          rule: self == '' || (isCIDR(self) && cidr(self).ip().family()
+                            == 6)
+                    type: object
+                  lflowCache:
+                    description: LFlowCache configures OVN logical flow caching.
+                    properties:
+                      cacheLimit:
+                        description: CacheLimit specifies the maximum number of logical
+                          flow cache entries.
+                        format: int32
+                        type: integer
+                      cacheLimitKb:
+                        description: CacheLimitKb specifies the maximum logical flow
+                          cache size in kilobytes.
+                        format: int32
+                        type: integer
+                    type: object
+                  multiExternalGateway:
+                    description: |-
+                      MultiExternalGateway enables multiple external gateway support and the
+                      AdminPolicyBasedExternalRoutes CRD.
+                    type: object
+                  multicast:
+                    description: Multicast enables multicast support.
+                    type: object
+                  networkPolicy:
+                    description: |-
+                      NetworkPolicy groups the network-policy-related gates. Setting the
+                      group alone enables nothing; enable the individual gates inside it.
+                    properties:
+                      admin:
+                        description: Admin enables the AdminNetworkPolicy CRD.
+                        type: object
+                      icmp:
+                        description: |-
+                          ICMP allows ICMP and ICMPv6 traffic to bypass network policy
+                          enforcement.
+                        type: object
+                    type: object
+                  networkQoS:
+                    description: NetworkQoS enables the NetworkQoS CRD.
+                    type: object
+                  persistentIPs:
+                    description: PersistentIPs enables persistent IP addresses for
+                      VMs.
+                    type: object
+                  routing:
+                    description: |-
+                      Routing groups the routing-related gates. Setting the group alone
+                      enables nothing; enable the individual gates inside it.
+                    properties:
+                      evpn:
+                        description: EVPN enables EVPN protocol support.
+                        type: object
+                      routeAdvertisements:
+                        description: RouteAdvertisements enables BGP route advertisement.
+                        properties:
+                          advertiseDefaultNetwork:
+                            description: |-
+                              AdvertiseDefaultNetwork advertises the default pod network by creating
+                              a RouteAdvertisements object selecting the default network.
+                            type: boolean
+                        type: object
+                    type: object
+                  serviceTemplateSupport:
+                    description: ServiceTemplateSupport enables the Service template
+                      CRD.
+                    type: object
+                  uplink:
+                    description: Uplink enables uplink and uplink-state tracking.
+                    type: object
+                  userDefinedNetworks:
+                    description: |-
+                      UserDefinedNetworks enables user-defined network segmentation (UDN)
+                      and groups the UDN-related gates and settings.
+                    properties:
+                      advertisedIsolationMode:
+                        description: AdvertisedIsolationMode configures the UDN pod
+                          isolation mode.
+                        enum:
+                        - strict
+                        - loose
+                        type: string
+                      dynamicUDNAllocation:
+                        description: DynamicUDNAllocation enables dynamic UDN allocation.
+                        properties:
+                          deletionGracePeriod:
+                            description: DeletionGracePeriod specifies the grace period
+                              in seconds before deleting a dynamic UDN.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                        type: object
+                      networkConnect:
+                        description: NetworkConnect enables network connectivity features.
+                        type: object
+                      noOverlay:
+                        description: NoOverlay enables no-overlay mode for the default
+                          network.
+                        properties:
+                          managedRouting:
+                            description: |-
+                              ManagedRouting lets OVN-Kubernetes manage the pod network routing
+                              via BGP. When unset, routing is unmanaged.
+                            properties:
+                              asNumber:
+                                description: |-
+                                  ASNumber is the AS number used by the BGP speakers on each node for
+                                  their default VRF. Defaults to 64512.
+                                format: int32
+                                minimum: 0
+                                type: integer
+                              frrNamespace:
+                                description: |-
+                                  FrrNamespace is the namespace where FRR-K8s FRRConfiguration resources
+                                  are created. Defaults to frr-k8s-system.
+                                type: string
+                              topology:
+                                description: Topology configures the BGP peering topology.
+                                  Defaults to full-mesh.
+                                enum:
+                                - full-mesh
+                                type: string
+                            type: object
+                          snat:
+                            description: |-
+                              Snat enables SNAT for outbound traffic in no-overlay mode.
+                              When unset/false, outbound SNAT is disabled.
+                            type: boolean
+                        type: object
+                      preconfiguredAddresses:
+                        description: PreconfiguredAddresses enables pre-configured
+                          UDN IP addresses.
+                        type: object
+                    type: object
+                type: object
               gatewayMode:
                 default: shared
                 description: |-
