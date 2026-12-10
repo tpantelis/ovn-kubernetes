@@ -1,0 +1,177 @@
+# ovnkube-control-plane
+# starts ovnkube-cluster-manager
+# it is run on the control-plane node(s).
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: ovnkube-control-plane
+  namespace: "{{ .namespace }}"
+  annotations:
+    kubernetes.io/description: |
+      This Deployment launches the ovn-kubernetes cluster manager networking component.
+spec:
+  progressDeadlineSeconds: 600
+  replicas: {{ or .components.ovnkubeControlPlane.replicas 1 }}
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      name: ovnkube-control-plane
+  strategy:
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        name: ovnkube-control-plane
+        component: network
+        type: infra
+        kubernetes.io/os: "linux"
+    spec:
+      {{- with .imagePullSecrets }}
+      imagePullSecrets:
+{{ toYaml . | indent 6 }}
+      {{- end }}
+      priorityClassName: "system-cluster-critical"
+      # Requires fairly broad permissions - ability to read all services and network functions as well
+      # as all pods.
+      serviceAccountName: ovnkube-cluster-manager
+      hostNetwork: true
+      dnsPolicy: Default
+      {{- with get .components.ovnkubeControlPlane.nodePlacement "nodeSelector" }}
+      nodeSelector:
+{{ toYaml . | indent 8 }}
+      {{- end }}
+      affinity:
+      {{- with get .components.ovnkubeControlPlane.nodePlacement "affinity" }}
+{{ toYaml . | indent 8 }}
+      {{- else }}
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node-role.kubernetes.io/control-plane
+                    operator: Exists
+                  - key: kubernetes.io/os
+                    operator: In
+                    values:
+                      - "linux"
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: name
+                operator: In
+                values:
+                - ovnkube-control-plane
+            topologyKey: kubernetes.io/hostname
+      {{- end }}
+      containers:
+      - name: ovnkube-cluster-manager
+        image: "{{ .components.ovnkubeControlPlane.containers.ovnkubeClusterManager.image }}"
+        imagePullPolicy: IfNotPresent
+        command: ["/root/ovnkube.sh", "ovn-cluster-manager"]
+        securityContext:
+          runAsUser: 0
+        terminationMessagePolicy: FallbackToLogsOnError
+        volumeMounts:
+        # Run directories where we need to be able to access sockets
+        - mountPath: /var/run/dbus/
+          name: host-var-run-dbus
+          readOnly: true
+        - mountPath: /var/log/ovn-kubernetes/
+          name: host-var-log-ovnkube
+        - mountPath: /var/run/openvswitch/
+          name: host-var-run-ovs
+        - mountPath: /var/run/ovn/
+          name: host-var-run-ovs
+        - mountPath: /ovn-cert
+          name: host-ovn-cert
+          readOnly: true
+        - mountPath: /run/ovnkube-config
+          name: ovnkube-config
+          readOnly: true
+        resources:
+          requests:
+            cpu: 100m
+            memory: 300Mi
+        env:
+        {{- if .enableCoredump }}
+        - name: GOTRACEBACK
+          value: "crash"
+        {{- end }}
+        - name: OVN_DAEMONSET_VERSION
+          value: "1.4.0"
+        - name: OVNKUBE_LOGLEVEL
+          value: "{{ or (get .components.ovnkubeControlPlane.logging "level") 4 }}"
+        - name: OVNKUBE_LOGFILE_MAXSIZE
+          value: "{{ or (get .components.ovnkubeControlPlane.logging "fileMaxSize") 100 }}"
+        - name: OVNKUBE_LOGFILE_MAXBACKUPS
+          value: "{{ or (get .components.ovnkubeControlPlane.logging "fileMaxBackups") 5 }}"
+        - name: OVNKUBE_LOGFILE_MAXAGE
+          value: "{{ or (get .components.ovnkubeControlPlane.logging "fileMaxAge") 5 }}"
+        - name: OVNKUBE_CONFIG_DURATION_ENABLE
+          value: ""
+        # ovn-cluster-manager function in ovnkube.sh currently unconditionally passes --cluster-subnets/--k8s-service-cidr
+        # built from these and, thus, the config file's [default]/[kubernetes] equivalents are always overridden by
+        # these CLI flags, so they must be set here directly (at least for now).
+        - name: OVN_NET_CIDR
+          value: "{{ .podNetworkCIDR }}"
+        - name: OVN_SVC_CIDR
+          value: "{{ .serviceNetworkCIDR }}"
+        - name: K8S_NODE
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        - name: K8S_NODE_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        {{- with .metrics.ip }}
+        - name: METRICS_IP
+          value: "{{ . }}"
+        {{- end }}
+        - name: OVN_KUBERNETES_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        - name: OVNKUBE_CLUSTER_DEFAULT_NAD
+          value: ""
+        - name: OVN_HYBRID_OVERLAY_NET_CIDR
+          value: ""
+        - name: OVN_SSL_ENABLE
+          value: "no"
+        # ovn-cluster-manager function in ovnkube.sh currently unconditionally passes --gateway-mode; the config file's
+        # [gateway] mode= is always overridden by this CLI flag.
+        - name: OVN_GATEWAY_MODE
+          value: {{ .gatewayMode }}
+        - name: OVN_MULTICAST_ENABLE
+          value: "{{ get .featureGates.multicast "enabled" }}"
+        - name: OVN_ACL_LOGGING_RATE_LIMIT
+          value: "20"
+      # end of container
+      volumes:
+      - name: host-var-run-dbus
+        hostPath:
+          path: /var/run/dbus
+      - name: host-var-log-ovnkube
+        hostPath:
+          path: /var/log/ovn-kubernetes
+      - name: host-var-run-ovs
+        hostPath:
+          path: /var/run/openvswitch
+      - name: host-ovn-cert
+        hostPath:
+          path: /etc/ovn
+          type: DirectoryOrCreate
+      - name: ovnkube-config
+        configMap:
+          name: ovnkube-config
+      tolerations:
+      {{- $tolerations := get .components.ovnkubeControlPlane.nodePlacement "tolerations" }}
+      {{- if or (eq $tolerations "") (isNil $tolerations) }}
+      - operator: "Exists"
+      {{- else if $tolerations }}
+{{ toYaml $tolerations | indent 6 }}
+      {{- end }}
