@@ -90,6 +90,38 @@ spec:
                         x-kubernetes-list-map-keys:
                         - name
                         x-kubernetes-list-type: map
+                      logging:
+                        description: Logging configures this component's log verbosity
+                          and file rotation.
+                        properties:
+                          fileMaxAge:
+                            description: |-
+                              FileMaxAge is the maximum number of days to retain rotated log files.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxBackups:
+                            description: |-
+                              FileMaxBackups is the maximum number of rotated log files to retain.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxSize:
+                            description: |-
+                              FileMaxSize is the maximum log file size in megabytes before rotation.
+                              Defaults to 100 when unset.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          level:
+                            description: Level sets the klog verbosity level. Defaults
+                              to 4 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                        type: object
                       nodePlacement:
                         description: NodePlacement defines scheduling constraints
                           for this component's pods.
@@ -1121,6 +1153,38 @@ spec:
                         x-kubernetes-list-type: map
                       enabled:
                         type: boolean
+                      logging:
+                        description: Logging configures this component's log verbosity
+                          and file rotation.
+                        properties:
+                          fileMaxAge:
+                            description: |-
+                              FileMaxAge is the maximum number of days to retain rotated log files.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxBackups:
+                            description: |-
+                              FileMaxBackups is the maximum number of rotated log files to retain.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxSize:
+                            description: |-
+                              FileMaxSize is the maximum log file size in megabytes before rotation.
+                              Defaults to 100 when unset.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          level:
+                            description: Level sets the klog verbosity level. Defaults
+                              to 4 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                        type: object
                       nodePlacement:
                         description: NodePlacement defines scheduling constraints
                           for this component's pods.
@@ -2146,6 +2210,38 @@ spec:
                         x-kubernetes-list-type: map
                       enabled:
                         type: boolean
+                      logging:
+                        description: Logging configures this component's log verbosity
+                          and file rotation.
+                        properties:
+                          fileMaxAge:
+                            description: |-
+                              FileMaxAge is the maximum number of days to retain rotated log files.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxBackups:
+                            description: |-
+                              FileMaxBackups is the maximum number of rotated log files to retain.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxSize:
+                            description: |-
+                              FileMaxSize is the maximum log file size in megabytes before rotation.
+                              Defaults to 100 when unset.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          level:
+                            description: Level sets the klog verbosity level. Defaults
+                              to 4 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                        type: object
                       nodePlacement:
                         description: NodePlacement defines scheduling constraints
                           for this component's pods.
@@ -3169,6 +3265,38 @@ spec:
                         x-kubernetes-list-map-keys:
                         - name
                         x-kubernetes-list-type: map
+                      logging:
+                        description: Logging configures this component's log verbosity
+                          and file rotation.
+                        properties:
+                          fileMaxAge:
+                            description: |-
+                              FileMaxAge is the maximum number of days to retain rotated log files.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxBackups:
+                            description: |-
+                              FileMaxBackups is the maximum number of rotated log files to retain.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxSize:
+                            description: |-
+                              FileMaxSize is the maximum log file size in megabytes before rotation.
+                              Defaults to 100 when unset.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          level:
+                            description: Level sets the klog verbosity level. Defaults
+                              to 4 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                        type: object
                       nodePlacement:
                         description: NodePlacement defines scheduling constraints
                           for this component's pods.
@@ -4194,6 +4322,38 @@ spec:
                         x-kubernetes-list-type: map
                       enabled:
                         type: boolean
+                      logging:
+                        description: Logging configures this component's log verbosity
+                          and file rotation.
+                        properties:
+                          fileMaxAge:
+                            description: |-
+                              FileMaxAge is the maximum number of days to retain rotated log files.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxBackups:
+                            description: |-
+                              FileMaxBackups is the maximum number of rotated log files to retain.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxSize:
+                            description: |-
+                              FileMaxSize is the maximum log file size in megabytes before rotation.
+                              Defaults to 100 when unset.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          level:
+                            description: Level sets the klog verbosity level. Defaults
+                              to 4 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                        type: object
                       nodePlacement:
                         description: NodePlacement defines scheduling constraints
                           for this component's pods.
@@ -5191,6 +5351,15 @@ spec:
                 - message: spec.deploymentMode is immutable; delete and recreate the
                     CR to change topology
                   rule: self == oldSelf
+              emptyLbEvents:
+                description: EmptyLbEvents enables monitoring of empty load balancer
+                  events.
+                type: boolean
+              enableCoredump:
+                description: |-
+                  EnableCoredump enables coredump collection by setting GOTRACEBACK=crash
+                  on OVN-Kubernetes containers. Useful for debugging Go panics.
+                type: boolean
               featureGates:
                 description: |-
                   FeatureGates defines OVN-Kubernetes feature gates to enable.
@@ -5673,6 +5842,20 @@ spec:
                 - message: URL scheme must be http or https
                   rule: isURL(self) && (url(self).getScheme() == 'http' || url(self).getScheme()
                     == 'https')
+              metrics:
+                description: |-
+                  Metrics defines metrics settings shared by the deployed OVN-Kubernetes
+                  components.
+                properties:
+                  ip:
+                    description: |-
+                      IP is the address the standard node and control-plane metrics servers bind
+                      to. When empty, the components use their built-in default.
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must be a valid IP address
+                      rule: self == '' || isIP(self)
+                type: object
               mtu:
                 description: MTU specifies the maximum transmission unit for the overlay
                   network.
@@ -5752,6 +5935,20 @@ spec:
                   rule: self.all(cidr, isCIDR(cidr))
                 - message: dual-stack requires one IPv4 and one IPv6 CIDR
                   rule: size(self) != 2 || cidr(self[0]).ip().family() != cidr(self[1]).ip().family()
+              v4JoinSubnet:
+                description: V4JoinSubnet specifies the IPv4 join subnet (e.g., "100.64.0.0/16").
+                type: string
+                x-kubernetes-validations:
+                - message: must be a valid IPv4 CIDR
+                  rule: self == '' || (isCIDR(self) && cidr(self).ip().family() ==
+                    4)
+              v6JoinSubnet:
+                description: V6JoinSubnet specifies the IPv6 join subnet (e.g., "fd98::/64").
+                type: string
+                x-kubernetes-validations:
+                - message: must be a valid IPv6 CIDR
+                  rule: self == '' || (isCIDR(self) && cidr(self).ip().family() ==
+                    6)
             required:
             - deploymentMode
             - k8sAPIServer

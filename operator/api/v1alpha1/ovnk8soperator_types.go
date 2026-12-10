@@ -88,6 +88,16 @@ type OVNK8sOperatorSpec struct {
 	// +kubebuilder:validation:Minimum=576
 	MTU int32 `json:"mtu"`
 
+	// V4JoinSubnet specifies the IPv4 join subnet (e.g., "100.64.0.0/16").
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == '' || (isCIDR(self) && cidr(self).ip().family() == 4)",message="must be a valid IPv4 CIDR"
+	V4JoinSubnet string `json:"v4JoinSubnet,omitempty"`
+
+	// V6JoinSubnet specifies the IPv6 join subnet (e.g., "fd98::/64").
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == '' || (isCIDR(self) && cidr(self).ip().family() == 6)",message="must be a valid IPv6 CIDR"
+	V6JoinSubnet string `json:"v6JoinSubnet,omitempty"`
+
 	// ImagePullSecrets references Secrets in the operator's own namespace
 	// that OVN-Kubernetes workload pods use to pull container images.
 	//
@@ -108,6 +118,20 @@ type OVNK8sOperatorSpec struct {
 	// +optional
 	PropagateImagePullSecrets *bool `json:"propagateImagePullSecrets,omitempty"`
 
+	// EmptyLbEvents enables monitoring of empty load balancer events.
+	// +optional
+	EmptyLbEvents *bool `json:"emptyLbEvents,omitempty"`
+
+	// EnableCoredump enables coredump collection by setting GOTRACEBACK=crash
+	// on OVN-Kubernetes containers. Useful for debugging Go panics.
+	// +optional
+	EnableCoredump *bool `json:"enableCoredump,omitempty"`
+
+	// Metrics defines metrics settings shared by the deployed OVN-Kubernetes
+	// components.
+	// +optional
+	Metrics *MetricsConfig `json:"metrics,omitempty"`
+
 	// Components defines optional per-component configuration overrides.
 	// Templates use template-level fallbacks for any field left unset.
 	// +optional
@@ -125,6 +149,15 @@ type OVNK8sOperatorSpec struct {
 	// enables nothing, only the gates set inside of them.
 	// +optional
 	FeatureGates *FeatureGates `json:"featureGates,omitempty"`
+}
+
+// MetricsConfig defines metrics settings for OVN-Kubernetes.
+type MetricsConfig struct {
+	// IP is the address the standard node and control-plane metrics servers bind
+	// to. When empty, the components use their built-in default.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == '' || isIP(self)",message="must be a valid IP address"
+	IP string `json:"ip,omitempty"`
 }
 
 type ComponentsSpec struct {
@@ -151,6 +184,37 @@ type ComponentSpec struct {
 	// NodePlacement defines scheduling constraints for this component's pods.
 	// +optional
 	NodePlacement *NodePlacement `json:"nodePlacement,omitempty"`
+
+	// Logging configures this component's log verbosity and file rotation.
+	// +optional
+	Logging *LogConfig `json:"logging,omitempty"`
+}
+
+// LogConfig configures log verbosity and file rotation, matching ovnkube's
+// own --loglevel/--logfile-max* flags and their defaults.
+type LogConfig struct {
+	// Level sets the klog verbosity level. Defaults to 4 when unset.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	Level *int32 `json:"level,omitempty"`
+
+	// FileMaxSize is the maximum log file size in megabytes before rotation.
+	// Defaults to 100 when unset.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	FileMaxSize *int32 `json:"fileMaxSize,omitempty"`
+
+	// FileMaxBackups is the maximum number of rotated log files to retain.
+	// Defaults to 5 when unset.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	FileMaxBackups *int32 `json:"fileMaxBackups,omitempty"`
+
+	// FileMaxAge is the maximum number of days to retain rotated log files.
+	// Defaults to 5 when unset.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	FileMaxAge *int32 `json:"fileMaxAge,omitempty"`
 }
 
 type ControlPlaneSpec struct {
