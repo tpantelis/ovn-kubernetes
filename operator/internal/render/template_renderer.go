@@ -316,8 +316,12 @@ func (r *TemplateRenderer) renderTemplate(templatePath string, data TemplateData
 		return "", fmt.Errorf("failed to parse template %s: %w", templatePath, err)
 	}
 
+	// hasKey/get type-assert to map[string]any. TemplateData is a distinct-named type with that underlying type,
+	// so a bare type assertion on the root dot fails even though the same assertion succeeds one level down.
+	// Converting here keeps the root consistent with every nested field instead of making every map-consuming
+	// template func special-case TemplateData.
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
+	if err := tmpl.Execute(&buf, map[string]any(data)); err != nil {
 		return "", fmt.Errorf("failed to execute template %s: %w", templatePath, err)
 	}
 
