@@ -318,3 +318,158 @@ make docker-build docker-push IMG=$IMG
 - **controller-runtime**: https://github.com/kubernetes-sigs/controller-runtime
 - **controller-tools**: https://github.com/kubernetes-sigs/controller-tools
 - **Kubebuilder Repo**: https://github.com/kubernetes-sigs/kubebuilder
+
+## Package Index
+
+This section documents the operator's internal packages and their responsibilities.
+
+### `api/v1alpha1`
+
+Kubernetes API types for the `OVNK8sOperator` CRD. Defines the spec fields, kubebuilder validation markers, immutability rules, and status conditions.
+
+**Key types:**
+- `OVNK8sOperator` - Main CR type
+- `OVNK8sOperatorSpec` - Configuration: namespace, deploymentMode, networks, MTU, imagePullSecrets
+- `PodNetworkEntry` - Pod network CIDR with per-node host prefix
+
+**Validation rules:**
+- `namespace` - DNS label pattern, immutable after creation
+- `deploymentMode` - Enum (standard/dpu), immutable after creation
+- `serviceNetworks` - Dual-stack requires one IPv4 and one IPv6 CIDR
+- `podNetworks[*].hostPrefix` - Must be larger than CIDR prefix; IPv4 max /32, IPv6 must be /64
+
+### `internal/component`
+
+Component name constants used throughout the operator.
+
+**Constants:**
+- `Global` - Shared resources (namespace, RBAC)
+- `OvnkubeControlPlane` - Control plane deployment
+- `OvnkubeNode` - Node daemonset
+- `OvnkubeIdentity` - Identity webhook (optional)
+- `OvnkubeNodeDpuHost` - DPU host daemonset (optional)
+- `OvnkubeNodeDpu` - DPU daemonset (optional)
+
+### `internal/defaults`
+
+Embedded configuration system that defines component composition, default images, and deployment modes.
+
+**Purpose:**
+- Load and validate `config.yaml` (embedded via go:embed)
+- Resolve which components to deploy for a given deployment mode
+- Apply build-time image defaults from linker flags
+- Provide default container images and component metadata
+
+**Key files:**
+- `config.yaml` - Mode definitions (standard/dpu), components, optional components, default images
+- `embedded_config.go` - Config loading, validation (semver, component refs), component resolution
+- `images.go` - Build-time image stamping via -ldflags (OvnKubeImageRepository, OvnKubeImageTag, OvnKubeImageDigest)
+
+**Image defaults:**
+When built with `-ldflags`:
+```bash
+-X github.com/.../operator/internal/defaults.OvnKubeImageRepository=quay.io/ovn-org/ovn-kubernetes
+-X github.com/.../operator/internal/defaults.OvnKubeImageTag=v1.2.3
+-X github.com/.../operator/internal/defaults.OvnKubeImageDigest=sha256:abc123...
+```
+The `applyImageDefaults()` function overrides the "default" image in `config.yaml` with these stamped values.
+
+**Component resolution:**
+1. User specifies `deploymentMode` in CR (standard or dpu)
+2. `ResolveComponents(cr)` returns the component list for that mode
+3. Required components are always included
+4. Optional components are currently never resolved (opt-in via CR and `enabledByDefault` deferred to future PR)
+
+### `internal/render`
+
+Template-based manifest renderer that generates Kubernetes YAML from Go templates.
+
+**Purpose:**
+- Render all component manifests from `templates/` directory
+- Build template data from CR spec + embedded defaults
+- Read container images from embedded config and provide as repository/tag/sha256 maps (CR overrides deferred)
+- Split multi-document YAML files into individual `RenderedManifest` objects
+
+**Key files:**
+- `template_renderer.go` - Core rendering logic, template functions
+- `template_renderer_test.go` - Test fixtures, example templates, test cases
+
+**Template directory layout:**
+```
+templates/
+  global/                      # Namespace, shared resources (always rendered)
+    # yaml files
+  ovnkubeControlPlane/         # Component-specific templates
+    # yaml files
+  ovnkubeNode/
+    # yaml files
+  ovnkubeIdentity/             # Only rendered if component is enabled
+    # yaml files
+```
+
+**Template data structure:**
+Templates receive a map with CR fields under `.global` and component data at top level:
+```yaml
+# .global - CR spec fields (via structToMap)
+global:
+  namespace: "ovn-kubernetes"
+  deploymentMode: "standard"
+  k8sAPIServer: "https://172.25.0.2:6443"
+  mtu: 1400
+  imagePullSecrets: [{name: "my-secret"}]
+  
+  # Computed fields
+  podNetworkCIDR: "10.244.0.0/16/24,fd00::/48/64"      # Comma-separated CIDR/hostPrefix
+  serviceNetworkCIDR: "10.96.0.0/16,fd00:10:96::/112"  # Comma-separated service CIDRs
+  components: ["ovnkubeControlPlane", "ovnkubeNode"]   # Resolved component names
+
+# Component data at top level - image as a map of repository/tag/sha256
+ovnkubeControlPlane:
+  ovnkubeClusterManager:
+    image:
+      repository: "ghcr.io/ovn-org/ovn-kubernetes"
+      tag: "master"
+      sha256: ""
+ovnkubeNode:
+  ovnkubeController:
+    image:
+      repository: "ghcr.io/ovn-org/ovn-kubernetes"
+      tag: "master"
+      sha256: ""
+```
+
+**Container image resolution (current implementation):**
+1. Read **embedded defaults** from `config.yaml` (or build-time stamps from `images.go`)
+2. Use `containerImageMapping` to map logical image names to container names
+3. Build image map with `repository`, `tag`, and `sha256` fields
+4. Inject into template data as `.<componentName>.<containerName>.image`
+
+CR-based image overrides (`spec.components.*.containerImages`) are deferred to a future PR.
+Currently, `buildComponentData` reads only from the embedded config.
+
+Example (current behavior):
+```yaml
+# config.yaml defines:
+containerImages:
+  - name: default
+    repository: ghcr.io/ovn-org/ovn-kubernetes
+    tag: master
+containerImageMapping:
+  default: [ovnkubeClusterManager, ovnkubeController]
+
+# Result in template data:
+ovnkubeControlPlane:
+  ovnkubeClusterManager:
+    image:
+      repository: "ghcr.io/ovn-org/ovn-kubernetes"
+      tag: "master"
+      sha256: ""
+```
+
+**Template functions:**
+- `has(needle, haystack)` - Check if string is in list (e.g., `{{ if has "ovnkubeIdentity" .global.components }}`)
+- `get(data, keys...)` - Safe nested map traversal, returns "" if any key missing (e.g., `{{ get .global.featureGateConfig "interconnect" "v4TransitSwitchSubnet" }}`)
+- `toYaml(value)` - Serialize value to YAML string
+- `indent(spaces, str)` - Prepend each line with N spaces
+- `b64enc(str)` / `b64dec(str)` - Base64 encoding/decoding
+- `includeRaw(path)` - Include file contents without template evaluation
