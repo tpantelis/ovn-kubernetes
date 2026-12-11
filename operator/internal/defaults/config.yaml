@@ -19,8 +19,14 @@ minUpgradeVersion: ""
 # components, nothing else. Per-component defaults live in `components:` below.
 modes:
   standard:
-    components: [ovnkubeControlPlane, ovnkubeNode]
-    optionalComponents: [ovnkubeIdentity]
+    components: [ovnkubeControlPlane]
+    optionalComponents:
+      - name: ovnkubeIdentity
+        enabledByDefault: true
+      - name: ovnkubeNode
+        enabledByDefault: true
+      - name: ovnkubeNodeDpuHost
+        enabledByDefault: false
   dpu:
     components: [ovnkubeNodeDpu]
 

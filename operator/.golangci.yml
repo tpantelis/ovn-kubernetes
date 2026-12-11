@@ -207,6 +207,7 @@ linters:
         text: ifElseChain
       # Ignore certain linters for test files
       - linters:
+          - goconst
           - gosec
           - unparam
           - wrapcheck

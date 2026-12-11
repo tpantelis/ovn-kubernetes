@@ -78,7 +78,7 @@ func (r *TemplateRenderer) RenderAllTemplates(cr *operatorv1alpha1.OVNK8sOperato
 		componentManifests[component.Global] = globalManifests
 	}
 
-	// Resolve component set from the CR's deploymentMode
+	// Resolve component set from the CR's deploymentMode + component overrides
 	resolved, err := r.embeddedConfig.ResolveComponents(cr)
 	if err != nil {
 		return nil, fmt.Errorf("resolve components for mode %q: %w", cr.Spec.DeploymentMode, err)
@@ -114,84 +114,114 @@ func (r *TemplateRenderer) RenderAllTemplates(cr *operatorv1alpha1.OVNK8sOperato
 
 // buildTemplateData creates the template data structure from the CR + embedded config.
 func (r *TemplateRenderer) buildTemplateData(cr *operatorv1alpha1.OVNK8sOperator, opts RenderOptions) (TemplateData, error) {
-	data := make(TemplateData)
-
-	// Global config — typed fields accessed directly as .global.v4JoinSubnet etc.
-	globalMap, err := structToMap(cr.Spec)
+	// Template data map built from CR spec
+	dataMap, err := structToMap(cr.Spec)
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal global config: %w", err)
 	}
 
 	// Pre-compute comma-separated network CIDRs for templates
-	globalMap["podNetworkCIDR"] = buildPodNetworkCIDR(cr.Spec.PodNetworks)
-	globalMap["serviceNetworkCIDR"] = strings.Join(cr.Spec.ServiceNetworks, ",")
+	dataMap["podNetworkCIDR"] = buildPodNetworkCIDR(cr.Spec.PodNetworks)
+	dataMap["serviceNetworkCIDR"] = strings.Join(cr.Spec.ServiceNetworks, ",")
 
-	// Component data — images from embedded config (CR overrides deferred).
+	// Component data — images resolved from embedded config + CR overrides.
 	// Iterates the resolved component set so disabled/out-of-mode components
 	// don't leak into template data.
 	resolved, err := r.embeddedConfig.ResolveComponents(cr)
 	if err != nil {
 		return nil, fmt.Errorf("resolve components for mode %q: %w", cr.Spec.DeploymentMode, err)
 	}
-	resolvedNames := make([]string, 0, len(resolved))
-	for _, comp := range resolved {
-		compData, err := r.buildComponentData(&comp)
-		if err != nil {
-			return nil, fmt.Errorf("failed to build data for component %s: %w", comp.ResourceName, err)
-		}
-		data[comp.ResourceName] = compData
-		resolvedNames = append(resolvedNames, comp.ResourceName)
-	}
-	// Surface the resolved component list so global/cross-component templates
-	// can gate sections on whether a sibling is in scope (e.g. ovs-node RBAC).
-	globalMap["components"] = resolvedNames
 
-	data[component.Global] = globalMap
+	// dataMap["components"] came straight from the CR via structToMap, so it
+	// may still list a component ResolveComponents excluded (e.g. an explicit
+	// enabled: false override). Rebuild it from only the resolved set, carrying
+	// over each one's override when present, so presence in template data
+	// always means "in scope".
+	rawComponents, _ := dataMap["components"].(map[string]any)
+	resolvedComponents := make(map[string]any, len(resolved))
+	dataMap["components"] = resolvedComponents
+
+	// Enhance each component's data in dataMap["components"] with container images
+	for _, comp := range resolved {
+		if override, ok := rawComponents[comp.ResourceName]; ok {
+			resolvedComponents[comp.ResourceName] = override
+		}
+		if err := r.enhanceComponentData(&comp, dataMap); err != nil {
+			return nil, fmt.Errorf("failed to enhance data for component %s: %w", comp.ResourceName, err)
+		}
+	}
 
 	// Inject the webhook CA bundle into the identity component data, when present.
 	if opts.WebhookCABundle != "" {
-		if comp, ok := data[component.OvnkubeIdentity].(map[string]any); ok {
-			comp["webhookCABundle"] = opts.WebhookCABundle
-		}
-	}
-
-	return data, nil
-}
-
-// buildComponentData creates the template data for a single component by:
-// 1. Reading container images from embedded config (CR overrides deferred)
-// 2. Applying containerImageMapping to get per-container image data
-func (r *TemplateRenderer) buildComponentData(comp *defaults.EmbeddedComponent) (map[string]any, error) {
-	compData := make(map[string]any)
-
-	// Read images from embedded config
-	imagesByLogicalName := make(map[string]defaults.EmbeddedContainerImage)
-	for _, img := range comp.ContainerImages {
-		imagesByLogicalName[img.Name] = img
-	}
-
-	// Apply containerImageMapping: logical image → container names
-	for logicalName, containerNames := range comp.ContainerImageMapping {
-		img, ok := imagesByLogicalName[logicalName]
-		if !ok {
-			return nil, fmt.Errorf("component %q: containerImageMapping references logical image %q, "+
-				"but no matching containerImage was found in embedded config", comp.ResourceName, logicalName)
-		}
-
-		imageMap := map[string]any{
-			"repository": img.Repository,
-			"tag":        img.Tag,
-			"sha256":     img.SHA256,
-		}
-
-		for _, containerName := range containerNames {
-			compData[containerName] = map[string]any{
-				"image": imageMap,
+		if componentsMap, ok := dataMap["components"].(map[string]any); ok {
+			if identityData, ok := componentsMap[component.OvnkubeIdentity].(map[string]any); ok {
+				identityData["webhookCABundle"] = opts.WebhookCABundle
 			}
 		}
 	}
 
-	return compData, nil
+	return dataMap, nil
+}
+
+// enhanceComponentData enhances the component data in dataMap["components"].
+func (r *TemplateRenderer) enhanceComponentData(comp *defaults.EmbeddedComponent, dataMap map[string]any) error {
+	componentsMap := ensureMap(dataMap, "components")
+	compData := ensureMap(componentsMap, comp.ResourceName)
+
+	// Start with embedded defaults - convert structs to maps
+	imagesByLogicalName := make(map[string]map[string]any)
+	for _, img := range comp.ContainerImages {
+		imagesByLogicalName[img.Name] = map[string]any{
+			"repository": img.Repository,
+			"tag":        img.Tag,
+			"sha256":     img.SHA256,
+		}
+	}
+
+	// Overlay from CR overrides already in compData
+	if containerImages, ok := compData["containerImages"].([]any); ok {
+		for _, imgData := range containerImages {
+			if imgMap, ok := imgData.(map[string]any); ok {
+				if name, ok := imgMap["name"].(string); ok {
+					imagesByLogicalName[name] = imgMap
+				}
+			}
+		}
+		// Remove containerImages array - we'll inject per-container image strings instead
+		delete(compData, "containerImages")
+	}
+
+	// Apply containerImageMapping to build per-container image strings
+	for logicalName, containerNames := range comp.ContainerImageMapping {
+		imageMap, ok := imagesByLogicalName[logicalName]
+		if !ok {
+			return fmt.Errorf("component %q: containerImageMapping references logical image %q, "+
+				"but no matching containerImage was found in embedded config or CR overrides", comp.ResourceName, logicalName)
+		}
+
+		// Render full image string: repository:tag[@sha256:digest]
+		imageStr := fmt.Sprintf("%s:%s", imageMap["repository"], imageMap["tag"])
+		if sha256, ok := imageMap["sha256"].(string); ok && sha256 != "" {
+			imageStr += "@sha256:" + sha256
+		}
+
+		for _, containerName := range containerNames {
+			containerData := ensureMap(ensureMap(compData, "containers"), containerName)
+			containerData["image"] = imageStr
+		}
+	}
+
+	return nil
+}
+
+// ensureMap returns the map at the given key, creating it if it doesn't exist.
+func ensureMap(parent map[string]any, key string) map[string]any {
+	if val, ok := parent[key].(map[string]any); ok {
+		return val
+	}
+	child := make(map[string]any)
+	parent[key] = child
+	return child
 }
 
 // buildPodNetworkCIDR joins pod network entries into a comma-separated string
@@ -295,17 +325,7 @@ func (r *TemplateRenderer) renderTemplate(templatePath string, data TemplateData
 func templateFuncs(templatesDir string) template.FuncMap {
 	return template.FuncMap{
 		"includeRaw": func(path string) (string, error) {
-			file, err := os.OpenInRoot(templatesDir, path)
-			if err != nil {
-				return "", fmt.Errorf("failed to include raw template %q: %w", path, err)
-			}
-			defer func() { _ = file.Close() }()
-
-			content, err := io.ReadAll(file)
-			if err != nil {
-				return "", fmt.Errorf("failed to read raw template %q: %w", path, err)
-			}
-			return string(content), nil
+			return includeRawTemplateFunc(path, templatesDir)
 		},
 		"b64enc": func(s string) string {
 			return base64.StdEncoding.EncodeToString([]byte(s))
@@ -332,22 +352,16 @@ func templateFuncs(templatesDir string) template.FuncMap {
 			}
 			return false
 		},
-		// get safely traverses nested maps by keys, returning "" if any key is missing.
-		// Usage: get .global.featureGateConfig "interconnect" "v4TransitSwitchSubnet"
-		"get": func(data any, keys ...string) any {
-			current := data
-			for _, key := range keys {
-				m, ok := current.(map[string]any)
-				if !ok || m == nil {
-					return ""
-				}
-				current, ok = m[key]
-				if !ok {
-					return ""
-				}
+		// hasKey checks if a key exists in a map.
+		// Usage: {{ if hasKey .components "ovnkubeIdentity" }}
+		"hasKey": func(m any, key string) bool {
+			if mapVal, ok := m.(map[string]any); ok {
+				_, exists := mapVal[key]
+				return exists
 			}
-			return current
+			return false
 		},
+		"get": getTemplateFunc,
 		// toYaml serializes a value to YAML string. Returns "" on error.
 		// Usage: {{ .nodePlacement.affinity | toYaml | indent 8 }}
 		"toYaml": func(v any) string {
@@ -364,6 +378,39 @@ func templateFuncs(templatesDir string) template.FuncMap {
 			return pad + strings.ReplaceAll(v, "\n", "\n"+pad)
 		},
 	}
+}
+
+// get safely traverses nested maps by keys, returning "" if any key is missing.
+// Usage: get .components.ovnkubeNode "nodePlacement" "nodeSelector"
+func getTemplateFunc(data any, keys ...string) any {
+	current := data
+	for _, key := range keys {
+		m, ok := current.(map[string]any)
+		if !ok || m == nil {
+			return ""
+		}
+		current, ok = m[key]
+		if !ok {
+			return ""
+		}
+	}
+
+	return current
+}
+
+func includeRawTemplateFunc(path string, templatesDir string) (string, error) {
+	file, err := os.OpenInRoot(templatesDir, path)
+	if err != nil {
+		return "", fmt.Errorf("failed to include raw template %q: %w", path, err)
+	}
+	defer func() { _ = file.Close() }()
+
+	content, err := io.ReadAll(file)
+	if err != nil {
+		return "", fmt.Errorf("failed to read raw template %q: %w", path, err)
+	}
+
+	return string(content), nil
 }
 
 // splitYAMLDocuments splits a YAML string containing multiple documents into individual documents.
