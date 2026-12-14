@@ -37,8 +37,9 @@ func testResolveComponents() {
 	It("should resolve default components for standard mode with no overrides", func() {
 		resolved, err := config.ResolveComponents(operatorCR)
 		Expect(err).ToNot(HaveOccurred())
-		Expect(resolved).To(ContainElements(
+		Expect(resolved).To(ConsistOf(
 			HaveField("ResourceName", component.OvnkubeControlPlane),
+			HaveField("ResourceName", component.OvnkubeIdentity),
 			HaveField("ResourceName", component.OvnkubeNode)))
 	})
 
@@ -47,5 +48,25 @@ func testResolveComponents() {
 
 		_, err := config.ResolveComponents(operatorCR)
 		Expect(err).To(HaveOccurred())
+	})
+
+	When("the CR overrides optional component enabled state", func() {
+		It("should resolve the components based on the explicit enablement", func() {
+			operatorCR.Spec.Components = &operatorv1alpha1.ComponentsSpec{
+				OVNKubeIdentity: &operatorv1alpha1.OptionalComponentSpec{
+					Enabled: new(false),
+				},
+				OVNKubeNodeDPUHost: &operatorv1alpha1.OptionalComponentSpec{
+					Enabled: new(true),
+				},
+			}
+
+			resolved, err := config.ResolveComponents(operatorCR)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(resolved).To(ConsistOf(
+				HaveField("ResourceName", component.OvnkubeControlPlane),
+				HaveField("ResourceName", component.OvnkubeNode),
+				HaveField("ResourceName", component.OvnkubeNodeDpuHost)))
+		})
 	})
 }
