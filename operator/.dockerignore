@@ -9,6 +9,10 @@
 !**/*.go
 **/*_test.go
 
-# Re-include Go module files
+# Re-include Go module files and vendored dependencies
 !go.mod
 !go.sum
+!vendor/**
+
+# Re-include files embedded into the manager binary
+!internal/defaults/config.yaml

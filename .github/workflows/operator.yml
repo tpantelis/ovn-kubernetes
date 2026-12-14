@@ -39,5 +39,8 @@ jobs:
         git status --porcelain
         test -z "$(git status --porcelain)"
 
+    - name: Verify go.mod and vendor are up to date
+      run: make verify-go-mod-vendor
+
     - name: Verify linting rules are enforced
       run: make lint
