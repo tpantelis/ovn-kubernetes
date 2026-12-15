@@ -1,0 +1,92 @@
+# ovnkube-identity
+# starts ovnkube-identity
+# it is run on the master(s).
+kind: DaemonSet
+apiVersion: apps/v1
+metadata:
+  name: ovnkube-identity
+  namespace: "{{ .namespace }}"
+  annotations:
+    kubernetes.io/description: |
+      This DaemonSet launches the ovnkube-identity networking component on control-plane nodes.
+spec:
+  revisionHistoryLimit: 10
+  selector:
+    matchLabels:
+      name: ovnkube-identity
+  updateStrategy:
+    rollingUpdate:
+      maxSurge: 100%
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: ovnkube-identity
+        name: ovnkube-identity
+        component: network
+        type: infra
+        kubernetes.io/os: "linux"
+    spec:
+      {{- with .imagePullSecrets }}
+      imagePullSecrets:
+{{ toYaml . | indent 6 }}
+      {{- end }}
+      priorityClassName: "system-cluster-critical"
+      serviceAccountName: ovnkube-identity
+      hostNetwork: true
+      dnsPolicy: Default
+      nodeSelector:
+      {{- with get .components.ovnkubeIdentity.nodePlacement "nodeSelector" }}
+{{ toYaml . | indent 8 }}
+      {{- else }}
+        node-role.kubernetes.io/control-plane: ""
+        kubernetes.io/os: "linux"
+      {{- end }}
+      {{- with get .components.ovnkubeIdentity.nodePlacement "affinity" }}
+      affinity:
+{{ toYaml . | indent 8 }}
+      {{- end }}
+      containers:
+      - name: ovnkube-identity
+        image: "{{ .components.ovnkubeIdentity.containers.ovnkubeIdentity.image }}"
+        imagePullPolicy: IfNotPresent
+        command: ["/root/ovnkube.sh", "ovnkube-identity"]
+        securityContext:
+          runAsUser: 0
+        terminationMessagePolicy: FallbackToLogsOnError
+        resources:
+          requests:
+            cpu: 100m
+            memory: 300Mi
+        volumeMounts:
+          - mountPath: /etc/webhook-cert/
+            name: webhook-cert
+        env:
+          {{- if .enableCoredump }}
+          - name: GOTRACEBACK
+            value: "crash"
+          {{- end }}
+          - name: OVN_DAEMONSET_VERSION
+            value: "1.4.0"
+          - name: K8S_APISERVER
+            value: "{{ .k8sAPIServer }}"
+          - name: OVN_KUBERNETES_NAMESPACE
+            valueFrom:
+              fieldRef:
+                fieldPath: metadata.namespace
+          - name: OVNKUBE_LOGLEVEL
+            value: "{{ or (get .components.ovnkubeIdentity.logging "level") 4 }}"
+          - name: OVN_HYBRID_OVERLAY_ENABLE
+            value: "{{ get .featureGates.hybridOverlay "enabled" }}"
+      volumes:
+        - name: webhook-cert
+          secret:
+            secretName: ovnkube-webhook-cert
+      tolerations:
+      {{- $tolerations := get .components.ovnkubeIdentity.nodePlacement "tolerations" }}
+      {{- if or (eq $tolerations "") (isNil $tolerations) }}
+      - operator: "Exists"
+      {{- else if $tolerations }}
+{{ toYaml $tolerations | indent 6 }}
+      {{- end }}
