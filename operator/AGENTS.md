@@ -346,25 +346,41 @@ Kubernetes API types for the `OVNK8sOperator` CRD. Defines the spec fields, kube
 
 **Feature gates:**
 
-`spec.featureGates` uses pointer presence rather than booleans: a non-nil field
-enables the gate, an omitted field disables it. Gates with no configuration use
-`*EmptyConfig`; gates with configuration use a typed struct. Related gates are
-nested under a group (`userDefinedNetworks`, `routing`, `egress`,
-`networkPolicy`).
+`spec.featureGates` combines pointer presence with an explicit `enabled`
+field. Gates that toggle real behavior embed `FeatureGateSpec`, which adds an
+`Enabled bool` field defaulting to `true` via the CRD schema
+(`+kubebuilder:default=true`): writing the gate at all enables it, and
+`enabled: false` is an explicit opt-out that keeps the gate's other
+configuration in place. Gates with no other configuration use
+`*FeatureGateSpec` directly; gates with configuration embed it (`json:",inline"`)
+alongside their own fields. Related gates are nested under a group
+(`userDefinedNetworks`, `routing`, `egress`, `networkPolicy`).
 
-Setting a group enables only what is inside it, with one exception:
-`userDefinedNetworks` is itself a gate, so its presence enables UDN.
+Grouping types (`RoutingSpec`, `EgressSpec`, `NetworkPolicySpec`) do **not**
+embed `FeatureGateSpec` — their own presence enables nothing, only the gates
+set inside them. `userDefinedNetworks` is the one exception: it is itself a
+gate as well as a group, so its own `enabled` controls UDN independently of
+which UDN sub-gates are also set.
 
 ```yaml
 spec:
   featureGates:
     egress:
-      firewall: {}                      # enabled, no config
+      firewall: {}                      # enabled (defaults to enabled: true)
+      qos:
+        enabled: false                  # present but explicitly disabled
       ip:
         healthCheckPort: 9107           # enabled, with config
     interconnect:
       v4TransitSwitchSubnet: 100.88.0.0/16
 ```
+
+Because `Enabled` defaults via the CRD schema (`+kubebuilder:default=true`),
+that default is only applied by real API server admission. Go code that
+builds these structs directly — fake clients in unit tests, hand-built CR
+fixtures — bypasses admission and sees the Go zero value (`false`) instead.
+Tests that want a gate enabled must set `Enabled: true` explicitly rather
+than relying on the schema default.
 
 ### `internal/component`
 
@@ -454,11 +470,15 @@ podNetworkCIDR: "10.244.0.0/16/24,fd00::/48/64"      # Comma-separated CIDR/host
 serviceNetworkCIDR: "10.96.0.0/16,fd00:10:96::/112"  # Comma-separated service CIDRs
 
 # Feature gates, exactly as spec.featureGates declares them. The renderer
-# does not transform this tree; omitted gates are simply absent.
+# does not transform this tree; omitted gates are simply absent, and
+# "enabled" reflects the CR as written, not a resolved/defaulted value
+# unless it went through real API server admission (see note above).
 featureGates:
   egress:
-    firewall: {}                                     # enabled, no configuration
+    firewall:
+      enabled: true                                   # no other configuration
   interconnect:
+    enabled: true
     v4TransitSwitchSubnet: "100.88.0.0/16"
 
 # Per-component data. Starts as spec.components (the user's overrides) and is
@@ -475,14 +495,19 @@ components:
         image: "ghcr.io/ovn-org/ovn-kubernetes:master@sha256:abc123..."
 ```
 
-A gate is enabled by being present, so templates test it with `hasKey` and read
-its settings with `get`. Both are nil-safe at any depth: if the CR sets no
-feature gates at all, `hasKey` is false and `get` returns `""`, so a template
-default takes over.
+A gate that embeds `FeatureGateSpec` is enabled only when its `enabled` field
+is true, so templates test it with `get ... "enabled"` rather than `hasKey`:
+`get` returns `""` (falsy) both when the gate is entirely absent and when it
+is present with `enabled: false`, so a single check covers both. `hasKey` is
+still the right check for pure grouping fields (`routing`, `egress`,
+`networkPolicy`), which have no `enabled` of their own. Both functions are
+nil-safe at any depth: if the CR sets no feature gates at all, `hasKey` is
+false and `get` returns `""`, so a template default takes over.
 
 ```gotemplate
-{{ if hasKey .featureGates.egress "firewall" }}enable-egress-firewall=true{{ end }}
-{{ or (get .featureGates "interconnect" "v4TransitSwitchSubnet") "100.88.0.0/16" }}
+{{ if get .featureGates.egress.firewall "enabled" }}enable-egress-firewall=true{{ end }}
+{{ if hasKey .featureGates "egress" }}egress group is present{{ end }}
+{{ or (get .featureGates.interconnect "v4TransitSwitchSubnet") "100.88.0.0/16" }}
 ```
 
 The renderer deliberately knows nothing about individual gates — it cannot tell
@@ -528,8 +553,8 @@ components:
 ```
 
 **Template functions:**
-- `hasKey(map, key)` - Check if a key exists in a map; how both optional components and feature gates are tested (e.g., `{{ if hasKey .components "ovnkubeIdentity" }}`, `{{ if hasKey .featureGates.egress "firewall" }}`)
-- `get(data, keys...)` - Safe nested map traversal, returns "" if any key missing (e.g., `{{ get .featureGates "interconnect" "v4TransitSwitchSubnet" }}`)
+- `hasKey(map, key)` - Check if a key exists in a map; how optional components and pure grouping feature gate fields are tested (e.g., `{{ if hasKey .components "ovnkubeIdentity" }}`, `{{ if hasKey .featureGates "egress" }}`)
+- `get(data, keys...)` - Safe nested map traversal, returns "" if any key missing; how feature gates that embed `FeatureGateSpec` are tested, via their `enabled` field (e.g., `{{ if get .featureGates.egress.firewall "enabled" }}`, `{{ get .featureGates.interconnect "v4TransitSwitchSubnet" }}`)
 - `toYaml(value)` - Serialize value to YAML string
 - `indent(spaces, str)` - Prepend each line with N spaces
 - `b64enc(str)` / `b64dec(str)` - Base64 encoding/decoding

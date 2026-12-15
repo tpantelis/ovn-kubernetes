@@ -171,11 +171,12 @@ func testRenderAllTemplates() {
 		It("should expose the gate tree to templates as the CR declares it", func() {
 			// Some enabled
 			t.operatorCR.Spec.FeatureGates = &operatorv1alpha1.FeatureGates{
-				Egress: &operatorv1alpha1.EgressConfig{
-					Firewall: &operatorv1alpha1.EmptyConfig{},
-					Qos:      &operatorv1alpha1.EmptyConfig{},
+				Egress: &operatorv1alpha1.EgressSpec{
+					Firewall: &operatorv1alpha1.FeatureGateSpec{Enabled: true},
+					Qos:      &operatorv1alpha1.FeatureGateSpec{Enabled: true},
 				},
-				Interconnect: &operatorv1alpha1.InterconnectConfig{
+				Interconnect: &operatorv1alpha1.InterconnectSpec{
+					FeatureGateSpec:       operatorv1alpha1.FeatureGateSpec{Enabled: true},
 					V4TransitSwitchSubnet: "100.88.0.0/16",
 				},
 			}
@@ -196,8 +197,9 @@ func testRenderAllTemplates() {
 			))
 
 			// More enabled
-			t.operatorCR.Spec.FeatureGates.HybridOverlay = &operatorv1alpha1.EmptyConfig{}
-			t.operatorCR.Spec.FeatureGates.UserDefinedNetworks = &operatorv1alpha1.UserDefinedNetworksConfig{
+			t.operatorCR.Spec.FeatureGates.HybridOverlay = &operatorv1alpha1.FeatureGateSpec{Enabled: true}
+			t.operatorCR.Spec.FeatureGates.UserDefinedNetworks = &operatorv1alpha1.UserDefinedNetworksSpec{
+				FeatureGateSpec:         operatorv1alpha1.FeatureGateSpec{Enabled: true},
 				AdvertisedIsolationMode: "loose",
 			}
 
@@ -214,8 +216,9 @@ func testRenderAllTemplates() {
 			))
 
 			// Even more enabled
-			t.operatorCR.Spec.FeatureGates.UserDefinedNetworks.NoOverlayConfig = &operatorv1alpha1.NoOverlayConfig{
-				Snat: new(true),
+			t.operatorCR.Spec.FeatureGates.UserDefinedNetworks.NoOverlay = &operatorv1alpha1.NoOverlaySpec{
+				FeatureGateSpec: operatorv1alpha1.FeatureGateSpec{Enabled: true},
+				Snat:            new(true),
 			}
 
 			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
@@ -229,9 +232,10 @@ func testRenderAllTemplates() {
 			))
 
 			// Even more enabled
-			t.operatorCR.Spec.FeatureGates.UserDefinedNetworks.NoOverlayConfig.ManagedRouting = &operatorv1alpha1.NoOverlayManagedRoutingConfig{
-				Topology: "full-mesh",
-				ASNumber: new(uint32(4200000000)),
+			t.operatorCR.Spec.FeatureGates.UserDefinedNetworks.NoOverlay.ManagedRouting = &operatorv1alpha1.NoOverlayManagedRoutingSpec{
+				FeatureGateSpec: operatorv1alpha1.FeatureGateSpec{Enabled: true},
+				Topology:        "full-mesh",
+				ASNumber:        new(uint32(4200000000)),
 			}
 
 			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
@@ -243,6 +247,18 @@ func testRenderAllTemplates() {
 				HaveKeyWithValue("managedRoutingTopology", "full-mesh"),
 				HaveKeyWithValue("managedRoutingASNumber", "4200000000"),
 				HaveKeyWithValue("noOverlaySnat", "true"),
+			))
+
+			// Explicitly disabled despite being present: Enabled, not presence, must control the gate.
+			t.operatorCR.Spec.FeatureGates.Egress.Firewall.Enabled = false
+
+			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+			Expect(err).ToNot(HaveOccurred())
+
+			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			Expect(cm.Data).To(SatisfyAll(
+				HaveKeyWithValue("egressFirewall", "disabled"),
+				HaveKeyWithValue("egressQoS", "enabled"),
 			))
 		})
 	})
@@ -466,10 +482,10 @@ metadata:
   name: feature-gates
   namespace: {{ .namespace }}
 data:
-  egressFirewall: "{{ if hasKey .featureGates.egress "firewall" }}enabled{{ else }}disabled{{ end }}"
-  egressQoS: "{{ if hasKey .featureGates.egress "qos" }}enabled{{ else }}disabled{{ end }}"
-  hybridOverlay: "{{ if hasKey .featureGates "hybridOverlay" }}enabled{{ else }}disabled{{ end }}"
-  managedRouting: "{{ if hasKey .featureGates.userDefinedNetworks.noOverlay "managedRouting" }}enabled{{ else }}disabled{{ end }}"
+  egressFirewall: "{{ if get .featureGates.egress.firewall "enabled" }}enabled{{ else }}disabled{{ end }}"
+  egressQoS: "{{ if get .featureGates.egress.qos "enabled" }}enabled{{ else }}disabled{{ end }}"
+  hybridOverlay: "{{ if get .featureGates.hybridOverlay "enabled" }}enabled{{ else }}disabled{{ end }}"
+  managedRouting: "{{ if get .featureGates.userDefinedNetworks.noOverlay.managedRouting "enabled" }}enabled{{ else }}disabled{{ end }}"
   managedRoutingTopology: "{{ get .featureGates.userDefinedNetworks.noOverlay.managedRouting "topology" }}"
   managedRoutingASNumber: "{{ get .featureGates.userDefinedNetworks.noOverlay.managedRouting "asNumber" }}"
   noOverlaySnat: "{{ get .featureGates.userDefinedNetworks.noOverlay "snat" }}"
