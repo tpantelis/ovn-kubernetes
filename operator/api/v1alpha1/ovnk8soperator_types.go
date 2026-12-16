@@ -263,9 +263,13 @@ type NodePlacement struct {
 	// +optional
 	Affinity *corev1.Affinity `json:"affinity,omitempty"`
 
-	// Tolerations specifies the pod's tolerations.
+	// Tolerations specifies the pod's tolerations. An explicit empty list
+	// opts out of the renderer's default catch-all toleration; omitting the
+	// field keeps it. omitempty is deliberately absent: it would drop an
+	// explicit empty slice the same as a nil one, making the two
+	// indistinguishable once rendered.
 	// +optional
-	Tolerations []corev1.Toleration `json:"tolerations,omitempty"`
+	Tolerations []corev1.Toleration `json:"tolerations"`
 }
 
 // PodNetworkEntry defines the pod network CIDR and per-node host prefix.

@@ -1062,7 +1062,12 @@ spec:
                               node.
                             type: object
                           tolerations:
-                            description: Tolerations specifies the pod's tolerations.
+                            description: |-
+                              Tolerations specifies the pod's tolerations. An explicit empty list
+                              opts out of the renderer's default catch-all toleration; omitting the
+                              field keeps it. omitempty is deliberately absent: it would drop an
+                              explicit empty slice the same as a nil one, making the two
+                              indistinguishable once rendered.
                             items:
                               description: |-
                                 The pod this Toleration is attached to tolerates any taint that matches
@@ -2125,7 +2130,12 @@ spec:
                               node.
                             type: object
                           tolerations:
-                            description: Tolerations specifies the pod's tolerations.
+                            description: |-
+                              Tolerations specifies the pod's tolerations. An explicit empty list
+                              opts out of the renderer's default catch-all toleration; omitting the
+                              field keeps it. omitempty is deliberately absent: it would drop an
+                              explicit empty slice the same as a nil one, making the two
+                              indistinguishable once rendered.
                             items:
                               description: |-
                                 The pod this Toleration is attached to tolerates any taint that matches
@@ -3182,7 +3192,12 @@ spec:
                               node.
                             type: object
                           tolerations:
-                            description: Tolerations specifies the pod's tolerations.
+                            description: |-
+                              Tolerations specifies the pod's tolerations. An explicit empty list
+                              opts out of the renderer's default catch-all toleration; omitting the
+                              field keeps it. omitempty is deliberately absent: it would drop an
+                              explicit empty slice the same as a nil one, making the two
+                              indistinguishable once rendered.
                             items:
                               description: |-
                                 The pod this Toleration is attached to tolerates any taint that matches
@@ -4237,7 +4252,12 @@ spec:
                               node.
                             type: object
                           tolerations:
-                            description: Tolerations specifies the pod's tolerations.
+                            description: |-
+                              Tolerations specifies the pod's tolerations. An explicit empty list
+                              opts out of the renderer's default catch-all toleration; omitting the
+                              field keeps it. omitempty is deliberately absent: it would drop an
+                              explicit empty slice the same as a nil one, making the two
+                              indistinguishable once rendered.
                             items:
                               description: |-
                                 The pod this Toleration is attached to tolerates any taint that matches
@@ -5294,7 +5314,12 @@ spec:
                               node.
                             type: object
                           tolerations:
-                            description: Tolerations specifies the pod's tolerations.
+                            description: |-
+                              Tolerations specifies the pod's tolerations. An explicit empty list
+                              opts out of the renderer's default catch-all toleration; omitting the
+                              field keeps it. omitempty is deliberately absent: it would drop an
+                              explicit empty slice the same as a nil one, making the two
+                              indistinguishable once rendered.
                             items:
                               description: |-
                                 The pod this Toleration is attached to tolerates any taint that matches

@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"text/template"
 
@@ -358,6 +359,22 @@ func templateFuncs(templatesDir string) template.FuncMap {
 			return false
 		},
 		"get": getTemplateFunc,
+		// isNil reports whether v is a true nil (unset), as opposed to a
+		// non-nil zero-length slice/map from an explicit empty value. Go
+		// template truthiness (with/if) can't tell these apart: both are
+		// "empty". Usage: distinguishing an omitted list from `field: []`.
+		"isNil": func(v any) bool {
+			if v == nil {
+				return true
+			}
+			rv := reflect.ValueOf(v)
+			switch rv.Kind() {
+			case reflect.Slice, reflect.Map, reflect.Pointer, reflect.Interface:
+				return rv.IsNil()
+			default:
+				return false
+			}
+		},
 		// toYaml serializes a value to YAML string. Returns "" on error.
 		// Usage: {{ .nodePlacement.affinity | toYaml | indent 8 }}
 		"toYaml": func(v any) string {
