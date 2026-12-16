@@ -175,10 +175,9 @@ func testRenderAllTemplates() {
 					Firewall: &operatorv1alpha1.FeatureGateSpec{Enabled: true},
 					Qos:      &operatorv1alpha1.FeatureGateSpec{Enabled: true},
 				},
-				Interconnect: &operatorv1alpha1.InterconnectSpec{
-					FeatureGateSpec:       operatorv1alpha1.FeatureGateSpec{Enabled: true},
-					V4TransitSwitchSubnet: "100.88.0.0/16",
-				},
+			}
+			t.operatorCR.Spec.Interconnect = &operatorv1alpha1.InterconnectSpec{
+				V4TransitSwitchSubnet: "100.88.0.0/16",
 			}
 
 			manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
@@ -216,7 +215,12 @@ func testRenderAllTemplates() {
 			))
 
 			// Even more enabled
-			t.operatorCR.Spec.FeatureGates.UserDefinedNetworks.NoOverlay = &operatorv1alpha1.NoOverlaySpec{
+			t.operatorCR.Spec.FeatureGates.Routing = &operatorv1alpha1.RoutingSpec{
+				RouteAdvertisements: &operatorv1alpha1.RouteAdvertisementsSpec{
+					FeatureGateSpec: operatorv1alpha1.FeatureGateSpec{Enabled: true},
+				},
+			}
+			t.operatorCR.Spec.FeatureGates.NoOverlay = &operatorv1alpha1.NoOverlaySpec{
 				FeatureGateSpec: operatorv1alpha1.FeatureGateSpec{Enabled: true},
 				Snat:            new(true),
 			}
@@ -232,7 +236,7 @@ func testRenderAllTemplates() {
 			))
 
 			// Even more enabled
-			t.operatorCR.Spec.FeatureGates.UserDefinedNetworks.NoOverlay.ManagedRouting = &operatorv1alpha1.NoOverlayManagedRoutingSpec{
+			t.operatorCR.Spec.FeatureGates.NoOverlay.ManagedRouting = &operatorv1alpha1.NoOverlayManagedRoutingSpec{
 				FeatureGateSpec: operatorv1alpha1.FeatureGateSpec{Enabled: true},
 				Topology:        "full-mesh",
 				ASNumber:        new(uint32(4200000000)),
@@ -485,11 +489,11 @@ data:
   egressFirewall: "{{ if get .featureGates.egress.firewall "enabled" }}enabled{{ else }}disabled{{ end }}"
   egressQoS: "{{ if get .featureGates.egress.qos "enabled" }}enabled{{ else }}disabled{{ end }}"
   hybridOverlay: "{{ if get .featureGates.hybridOverlay "enabled" }}enabled{{ else }}disabled{{ end }}"
-  managedRouting: "{{ if get .featureGates.userDefinedNetworks.noOverlay.managedRouting "enabled" }}enabled{{ else }}disabled{{ end }}"
-  managedRoutingTopology: "{{ get .featureGates.userDefinedNetworks.noOverlay.managedRouting "topology" }}"
-  managedRoutingASNumber: "{{ get .featureGates.userDefinedNetworks.noOverlay.managedRouting "asNumber" }}"
-  noOverlaySnat: "{{ get .featureGates.userDefinedNetworks.noOverlay "snat" }}"
-  transitSubnet: "{{ get .featureGates.interconnect "v4TransitSwitchSubnet" }}"
+  managedRouting: "{{ if get .featureGates.noOverlay.managedRouting "enabled" }}enabled{{ else }}disabled{{ end }}"
+  managedRoutingTopology: "{{ get .featureGates.noOverlay.managedRouting "topology" }}"
+  managedRoutingASNumber: "{{ get .featureGates.noOverlay.managedRouting "asNumber" }}"
+  noOverlaySnat: "{{ get .featureGates.noOverlay "snat" }}"
+  transitSubnet: "{{ get .interconnect "v4TransitSwitchSubnet" }}"
   isolationMode: "{{ or (get .featureGates.userDefinedNetworks "advertisedIsolationMode") "strict" }}"
 `
 )

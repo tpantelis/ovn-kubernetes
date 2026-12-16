@@ -5291,35 +5291,6 @@ spec:
                     required:
                     - enabled
                     type: object
-                  interconnect:
-                    description: Interconnect enables multi-zone interconnect.
-                    properties:
-                      enabled:
-                        default: true
-                        description: |-
-                          Enabled controls whether this feature gate is active. Defaults to
-                          true: setting the gate at all enables it unless Enabled is explicitly
-                          set to false.
-                        type: boolean
-                      v4TransitSwitchSubnet:
-                        description: V4TransitSwitchSubnet specifies the IPv4 transit
-                          switch subnet for inter-zone communication.
-                        type: string
-                        x-kubernetes-validations:
-                        - message: must be a valid IPv4 CIDR
-                          rule: self == '' || (isCIDR(self) && cidr(self).ip().family()
-                            == 4)
-                      v6TransitSwitchSubnet:
-                        description: V6TransitSwitchSubnet specifies the IPv6 transit
-                          switch subnet for inter-zone communication.
-                        type: string
-                        x-kubernetes-validations:
-                        - message: must be a valid IPv6 CIDR
-                          rule: self == '' || (isCIDR(self) && cidr(self).ip().family()
-                            == 6)
-                    required:
-                    - enabled
-                    type: object
                   lflowCache:
                     description: LFlowCache configures OVN logical flow caching.
                     properties:
@@ -5418,6 +5389,60 @@ spec:
                     required:
                     - enabled
                     type: object
+                  noOverlay:
+                    description: |-
+                      NoOverlay enables no-overlay mode for the default network. Requires
+                      routing.routeAdvertisements to be set; ovnkube fails to start otherwise.
+                    properties:
+                      enabled:
+                        default: true
+                        description: |-
+                          Enabled controls whether this feature gate is active. Defaults to
+                          true: setting the gate at all enables it unless Enabled is explicitly
+                          set to false.
+                        type: boolean
+                      managedRouting:
+                        description: |-
+                          ManagedRouting lets OVN-Kubernetes manage the pod network routing
+                          via BGP. When unset, routing is unmanaged.
+                        properties:
+                          asNumber:
+                            description: |-
+                              ASNumber is the AS number used by the BGP speakers on each node for
+                              their default VRF. Defaults to 64512.
+                            format: int64
+                            maximum: 4294967295
+                            minimum: 0
+                            type: integer
+                          enabled:
+                            default: true
+                            description: |-
+                              Enabled controls whether this feature gate is active. Defaults to
+                              true: setting the gate at all enables it unless Enabled is explicitly
+                              set to false.
+                            type: boolean
+                          frrNamespace:
+                            description: |-
+                              FrrNamespace is the namespace where FRR-K8s FRRConfiguration resources
+                              are created. Defaults to frr-k8s-system.
+                            type: string
+                          topology:
+                            description: Topology configures the BGP peering topology.
+                              Defaults to full-mesh.
+                            enum:
+                            - full-mesh
+                            type: string
+                        required:
+                        - enabled
+                        type: object
+                      snat:
+                        description: |-
+                          Snat enables SNAT for outbound traffic in no-overlay mode.
+                          When unset/false, outbound SNAT is disabled.
+                        type: boolean
+                    required:
+                    - enabled
+                    type: object
                   persistentIPs:
                     description: PersistentIPs enables persistent IP addresses for
                       VMs.
@@ -5438,7 +5463,10 @@ spec:
                       enables nothing; enable the individual gates inside it.
                     properties:
                       evpn:
-                        description: EVPN enables EVPN protocol support.
+                        description: |-
+                          EVPN enables EVPN protocol support. Requires routeAdvertisements to be
+                          set and gatewayMode to be "local"; otherwise ovnkube fails to start, or
+                          silently never activates EVPN, respectively.
                         properties:
                           enabled:
                             default: true
@@ -5469,22 +5497,14 @@ spec:
                         - enabled
                         type: object
                     type: object
+                    x-kubernetes-validations:
+                    - message: evpn requires routeAdvertisements to be set; ovnkube
+                        fails to start otherwise
+                      rule: '!has(self.evpn) || !self.evpn.enabled || (has(self.routeAdvertisements)
+                        && self.routeAdvertisements.enabled)'
                   serviceTemplateSupport:
                     description: ServiceTemplateSupport enables the Service template
                       CRD.
-                    properties:
-                      enabled:
-                        default: true
-                        description: |-
-                          Enabled controls whether this feature gate is active. Defaults to
-                          true: setting the gate at all enables it unless Enabled is explicitly
-                          set to false.
-                        type: boolean
-                    required:
-                    - enabled
-                    type: object
-                  uplink:
-                    description: Uplink enables uplink and uplink-state tracking.
                     properties:
                       enabled:
                         default: true
@@ -5547,9 +5567,9 @@ spec:
                         required:
                         - enabled
                         type: object
-                      noOverlay:
-                        description: NoOverlay enables no-overlay mode for the default
-                          network.
+                      preconfiguredAddresses:
+                        description: PreconfiguredAddresses enables pre-configured
+                          UDN IP addresses.
                         properties:
                           enabled:
                             default: true
@@ -5558,51 +5578,13 @@ spec:
                               true: setting the gate at all enables it unless Enabled is explicitly
                               set to false.
                             type: boolean
-                          managedRouting:
-                            description: |-
-                              ManagedRouting lets OVN-Kubernetes manage the pod network routing
-                              via BGP. When unset, routing is unmanaged.
-                            properties:
-                              asNumber:
-                                description: |-
-                                  ASNumber is the AS number used by the BGP speakers on each node for
-                                  their default VRF. Defaults to 64512.
-                                format: int64
-                                maximum: 4294967295
-                                minimum: 0
-                                type: integer
-                              enabled:
-                                default: true
-                                description: |-
-                                  Enabled controls whether this feature gate is active. Defaults to
-                                  true: setting the gate at all enables it unless Enabled is explicitly
-                                  set to false.
-                                type: boolean
-                              frrNamespace:
-                                description: |-
-                                  FrrNamespace is the namespace where FRR-K8s FRRConfiguration resources
-                                  are created. Defaults to frr-k8s-system.
-                                type: string
-                              topology:
-                                description: Topology configures the BGP peering topology.
-                                  Defaults to full-mesh.
-                                enum:
-                                - full-mesh
-                                type: string
-                            required:
-                            - enabled
-                            type: object
-                          snat:
-                            description: |-
-                              Snat enables SNAT for outbound traffic in no-overlay mode.
-                              When unset/false, outbound SNAT is disabled.
-                            type: boolean
                         required:
                         - enabled
                         type: object
-                      preconfiguredAddresses:
-                        description: PreconfiguredAddresses enables pre-configured
-                          UDN IP addresses.
+                      uplink:
+                        description: |-
+                          Uplink enables uplink and uplink-state tracking. Requires user-defined
+                          network segmentation; ovnkube fails to start otherwise.
                         properties:
                           enabled:
                             default: true
@@ -5618,6 +5600,11 @@ spec:
                     - enabled
                     type: object
                 type: object
+                x-kubernetes-validations:
+                - message: noOverlay requires routing.routeAdvertisements to be set;
+                    ovnkube fails to start otherwise
+                  rule: '!has(self.noOverlay) || !self.noOverlay.enabled || (has(self.routing)
+                    && has(self.routing.routeAdvertisements) && self.routing.routeAdvertisements.enabled)'
               gatewayMode:
                 default: shared
                 description: |-
@@ -5655,6 +5642,27 @@ spec:
                 x-kubernetes-validations:
                 - message: imagePullSecrets entries must have a non-empty name
                   rule: self.all(s, has(s.name) && s.name != '')
+              interconnect:
+                description: Interconnect configures multi-zone interconnect transit
+                  subnets.
+                properties:
+                  v4TransitSwitchSubnet:
+                    description: V4TransitSwitchSubnet specifies the IPv4 transit
+                      switch subnet for inter-zone communication.
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must be a valid IPv4 CIDR
+                      rule: self == '' || (isCIDR(self) && cidr(self).ip().family()
+                        == 4)
+                  v6TransitSwitchSubnet:
+                    description: V6TransitSwitchSubnet specifies the IPv6 transit
+                      switch subnet for inter-zone communication.
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must be a valid IPv6 CIDR
+                      rule: self == '' || (isCIDR(self) && cidr(self).ip().family()
+                        == 6)
+                type: object
               k8sAPIServer:
                 description: K8sAPIServer specifies the Kubernetes API server endpoint.
                 maxLength: 2048
@@ -5752,6 +5760,12 @@ spec:
             - podNetworks
             - serviceNetworks
             type: object
+            x-kubernetes-validations:
+            - message: featureGates.routing.evpn requires gatewayMode to be 'local';
+                otherwise EVPN never activates
+              rule: '!has(self.featureGates) || !has(self.featureGates.routing) ||
+                !has(self.featureGates.routing.evpn) || !self.featureGates.routing.evpn.enabled
+                || self.gatewayMode == ''local'''
           status:
             description: status defines the observed state of OVNK8sOperator
             properties:

@@ -30,6 +30,7 @@ const (
 )
 
 // OVNK8sOperatorSpec defines the desired state of OVNK8sOperator
+// +kubebuilder:validation:XValidation:rule="!has(self.featureGates) || !has(self.featureGates.routing) || !has(self.featureGates.routing.evpn) || !self.featureGates.routing.evpn.enabled || self.gatewayMode == 'local'",message="featureGates.routing.evpn requires gatewayMode to be 'local'; otherwise EVPN never activates"
 type OVNK8sOperatorSpec struct {
 	// Namespace specifies the target namespace for OVN-Kubernetes resources.
 	// +kubebuilder:validation:Required
@@ -111,6 +112,10 @@ type OVNK8sOperatorSpec struct {
 	// Templates use template-level fallbacks for any field left unset.
 	// +optional
 	Components *ComponentsSpec `json:"components,omitempty"`
+
+	// Interconnect configures multi-zone interconnect transit subnets.
+	// +optional
+	Interconnect *InterconnectSpec `json:"interconnect,omitempty"`
 
 	// FeatureGates defines OVN-Kubernetes feature gates to enable.
 	// Each gate is a typed pointer field. Gates that toggle actual behavior
@@ -217,6 +222,7 @@ type PodNetworkEntry struct {
 }
 
 // FeatureGates defines OVN-Kubernetes feature gates.
+// +kubebuilder:validation:XValidation:rule="!has(self.noOverlay) || !self.noOverlay.enabled || (has(self.routing) && has(self.routing.routeAdvertisements) && self.routing.routeAdvertisements.enabled)",message="noOverlay requires routing.routeAdvertisements to be set; ovnkube fails to start otherwise"
 type FeatureGates struct {
 	// UserDefinedNetworks enables user-defined network segmentation (UDN)
 	// and groups the UDN-related gates and settings.
@@ -228,6 +234,11 @@ type FeatureGates struct {
 	// +optional
 	Routing *RoutingSpec `json:"routing,omitempty"`
 
+	// NoOverlay enables no-overlay mode for the default network. Requires
+	// routing.routeAdvertisements to be set; ovnkube fails to start otherwise.
+	// +optional
+	NoOverlay *NoOverlaySpec `json:"noOverlay,omitempty"`
+
 	// Egress groups the egress-related gates. Setting the group alone
 	// enables nothing; enable the individual gates inside it.
 	// +optional
@@ -238,10 +249,6 @@ type FeatureGates struct {
 	// +optional
 	NetworkPolicy *NetworkPolicySpec `json:"networkPolicy,omitempty"`
 
-	// Interconnect enables multi-zone interconnect.
-	// +optional
-	Interconnect *InterconnectSpec `json:"interconnect,omitempty"`
-
 	// HybridOverlay enables hybrid overlay networking.
 	// +optional
 	HybridOverlay *FeatureGateSpec `json:"hybridOverlay,omitempty"`
@@ -250,10 +257,6 @@ type FeatureGates struct {
 	// AdminPolicyBasedExternalRoutes CRD.
 	// +optional
 	MultiExternalGateway *FeatureGateSpec `json:"multiExternalGateway,omitempty"`
-
-	// Uplink enables uplink and uplink-state tracking.
-	// +optional
-	Uplink *FeatureGateSpec `json:"uplink,omitempty"`
 
 	// PersistentIPs enables persistent IP addresses for VMs.
 	// +optional
@@ -312,10 +315,6 @@ type UserDefinedNetworksSpec struct {
 	// +kubebuilder:validation:Enum=strict;loose
 	AdvertisedIsolationMode string `json:"advertisedIsolationMode,omitempty"`
 
-	// NoOverlay enables no-overlay mode for the default network.
-	// +optional
-	NoOverlay *NoOverlaySpec `json:"noOverlay,omitempty"`
-
 	// DynamicUDNAllocation enables dynamic UDN allocation.
 	// +optional
 	DynamicUDNAllocation *DynamicUDNAllocationSpec `json:"dynamicUDNAllocation,omitempty"`
@@ -323,15 +322,23 @@ type UserDefinedNetworksSpec struct {
 	// NetworkConnect enables network connectivity features.
 	// +optional
 	NetworkConnect *FeatureGateSpec `json:"networkConnect,omitempty"`
+
+	// Uplink enables uplink and uplink-state tracking. Requires user-defined
+	// network segmentation; ovnkube fails to start otherwise.
+	// +optional
+	Uplink *FeatureGateSpec `json:"uplink,omitempty"`
 }
 
 // RoutingSpec groups the routing-related feature gates. Its own presence enables nothing.
+// +kubebuilder:validation:XValidation:rule="!has(self.evpn) || !self.evpn.enabled || (has(self.routeAdvertisements) && self.routeAdvertisements.enabled)",message="evpn requires routeAdvertisements to be set; ovnkube fails to start otherwise"
 type RoutingSpec struct {
 	// RouteAdvertisements enables BGP route advertisement.
 	// +optional
 	RouteAdvertisements *RouteAdvertisementsSpec `json:"routeAdvertisements,omitempty"`
 
-	// EVPN enables EVPN protocol support.
+	// EVPN enables EVPN protocol support. Requires routeAdvertisements to be
+	// set and gatewayMode to be "local"; otherwise ovnkube fails to start, or
+	// silently never activates EVPN, respectively.
 	// +optional
 	EVPN *FeatureGateSpec `json:"evpn,omitempty"`
 }
@@ -416,10 +423,8 @@ type NoOverlayManagedRoutingSpec struct {
 	FrrNamespace string `json:"frrNamespace,omitempty"`
 }
 
-// InterconnectSpec defines configuration for the Interconnect feature gate.
+// InterconnectSpec configures multi-zone interconnect transit subnets.
 type InterconnectSpec struct {
-	FeatureGateSpec `json:",inline"`
-
 	// V4TransitSwitchSubnet specifies the IPv4 transit switch subnet for inter-zone communication.
 	// +optional
 	// +kubebuilder:validation:XValidation:rule="self == '' || (isCIDR(self) && cidr(self).ip().family() == 4)",message="must be a valid IPv4 CIDR"
