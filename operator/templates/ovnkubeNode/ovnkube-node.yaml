@@ -17,6 +17,10 @@ spec:
     type: RollingUpdate
   template:
     metadata:
+      annotations:
+        # Forces a rollout when ovnkube-config changes (e.g. emptyLbEvents),
+        # since ovn-node/ovnkube-controller only read it once, at startup.
+        k8s.ovn.org/config-checksum: "{{ .globalConfigChecksum }}"
       labels:
         app: ovnkube-node
         name: ovnkube-node

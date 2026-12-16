@@ -6,7 +6,9 @@ package render
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,6 +33,11 @@ type RenderOptions struct {
 	// webhook configs' caBundle. Empty when identity is not enabled.
 	WebhookCABundle string
 }
+
+// ConfigChecksumAnnotation is the pod-template annotation key components
+// set to globalConfigChecksum, so they roll out when the global manifests
+// they read once at startup (e.g. ovnkube-config) change.
+const ConfigChecksumAnnotation = "k8s.ovn.org/config-checksum"
 
 // TemplateData represents the data structure passed to templates
 type TemplateData map[string]any
@@ -70,13 +77,17 @@ func (r *TemplateRenderer) RenderAllTemplates(cr *operatorv1alpha1.OVNK8sOperato
 	componentManifests := make(ComponentManifests)
 
 	// Always render global templates first
-	globalManifests, err := r.renderGlobalTemplates(templateData)
+	globalManifests, globalChecksum, err := r.renderGlobalTemplates(templateData)
 	if err != nil {
 		return nil, fmt.Errorf("failed to render global templates: %w", err)
 	}
 	if len(globalManifests) > 0 {
 		componentManifests[component.Global] = globalManifests
 	}
+
+	// Expose a checksum of all rendered global manifests so a component's pod template
+	// can annotate itself with it to force a rollout when global ConfigMap data changes.
+	templateData["globalConfigChecksum"] = globalChecksum
 
 	// Resolve component set from the CR's deploymentMode + component overrides
 	resolved, err := r.embeddedConfig.ResolveComponents(cr)
@@ -240,22 +251,35 @@ func buildPodNetworkCIDR(entries []operatorv1alpha1.PodNetworkEntry) string {
 	return strings.Join(parts, ",")
 }
 
-// renderGlobalTemplates renders all templates in the global directory
-func (r *TemplateRenderer) renderGlobalTemplates(templateData TemplateData) ([]*RenderedManifest, error) {
+// renderGlobalTemplates renders all templates in the global directory and
+// returns a checksum of their combined content, so a component's pod
+// template can annotate itself with it to force a rollout whenever any
+// global manifest (ovnkube-config, container scripts, etc.) changes.
+func (r *TemplateRenderer) renderGlobalTemplates(templateData TemplateData) ([]*RenderedManifest, string, error) {
 	globalTemplateDir := filepath.Join(r.templatesDir, component.Global)
 
 	info, err := os.Stat(globalTemplateDir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("required global template directory does not exist: %s", globalTemplateDir)
+			return nil, "", fmt.Errorf("required global template directory does not exist: %s", globalTemplateDir)
 		}
-		return nil, fmt.Errorf("failed to access global template directory %s: %w", globalTemplateDir, err)
+		return nil, "", fmt.Errorf("failed to access global template directory %s: %w", globalTemplateDir, err)
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("required global template path is not a directory: %s", globalTemplateDir)
+		return nil, "", fmt.Errorf("required global template path is not a directory: %s", globalTemplateDir)
 	}
 
-	return r.renderComponentTemplates(globalTemplateDir, templateData)
+	manifests, err := r.renderComponentTemplates(globalTemplateDir, templateData)
+	if err != nil {
+		return nil, "", err
+	}
+
+	h := sha256.New()
+	for _, m := range manifests {
+		h.Write([]byte(m.Content))
+	}
+
+	return manifests, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // renderComponentTemplates renders all templates in a component's directory

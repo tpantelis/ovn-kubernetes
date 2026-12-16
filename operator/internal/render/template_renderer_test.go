@@ -49,6 +49,8 @@ func testRenderAllTemplates() {
 		nodeIdentityDir := filepath.Join(t.tempDir, component.OvnkubeIdentity)
 		Expect(os.MkdirAll(nodeIdentityDir, 0755)).To(Succeed())
 		Expect(os.WriteFile(filepath.Join(nodeIdentityDir, "deployment.yaml"), []byte(NodeIdentityDeploymentYAML), 0644)).To(Succeed())
+
+		Expect(os.WriteFile(filepath.Join(globalDir, "ovnkube-config.yaml"), []byte(OvnkubeConfigConfigMapYAML), 0644)).To(Succeed())
 	})
 
 	It("should render global and component templates", func() {
@@ -83,6 +85,7 @@ func testRenderAllTemplates() {
 		Expect(deployment.Spec.Template.Spec.ImagePullSecrets).To(Equal([]corev1.LocalObjectReference{
 			{Name: "my-registry-secret"},
 		}))
+		Expect(deployment.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(HaveLen(64))
 
 		sa := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "ServiceAccount", &corev1.ServiceAccount{})
 		Expect(sa.Namespace).To(Equal(operatorv1alpha1.DefaultWorkloadNamespace))
@@ -100,6 +103,36 @@ func testRenderAllTemplates() {
 		unmarshalManifest(manifests[component.OvnkubeNode][0].Content, daemonSet)
 		Expect(daemonSet.Namespace).To(Equal(operatorv1alpha1.DefaultWorkloadNamespace))
 		Expect(daemonSet.Name).To(Equal("ovnkube-node"))
+		Expect(daemonSet.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(HaveLen(64))
+	})
+
+	It("should change the control-plane and node pod templates' checksum annotation when ovnkube-config content changes", func() {
+		manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+		Expect(err).ToNot(HaveOccurred())
+
+		deployment := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "Deployment", &appsv1.Deployment{})
+		checksum := deployment.Spec.Template.Annotations[render.ConfigChecksumAnnotation]
+		Expect(checksum).To(HaveLen(64))
+
+		daemonSet := &appsv1.DaemonSet{}
+		unmarshalManifest(manifests[component.OvnkubeNode][0].Content, daemonSet)
+		Expect(daemonSet.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(Equal(checksum))
+
+		t.operatorCR.Spec.MTU = 9000
+
+		manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+		Expect(err).ToNot(HaveOccurred())
+
+		deployment = getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "Deployment", &appsv1.Deployment{})
+		newChecksum := deployment.Spec.Template.Annotations[render.ConfigChecksumAnnotation]
+		Expect(newChecksum).To(SatisfyAll(
+			HaveLen(64),
+			Not(Equal(checksum)),
+		))
+
+		daemonSet = &appsv1.DaemonSet{}
+		unmarshalManifest(manifests[component.OvnkubeNode][0].Content, daemonSet)
+		Expect(daemonSet.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(Equal(newChecksum))
 	})
 
 	When("the CR overrides a container image", func() {
@@ -413,6 +446,9 @@ metadata:
 spec:
   replicas: {{ .components.ovnkubeControlPlane.replicas }}
   template:
+    metadata:
+      annotations:
+        k8s.ovn.org/config-checksum: "{{ .globalConfigChecksum }}"
     spec:
       containers:
       - name: ovnkube-cluster-manager
@@ -451,6 +487,9 @@ metadata:
   namespace: {{ .namespace }}
 spec:
   template:
+    metadata:
+      annotations:
+        k8s.ovn.org/config-checksum: "{{ .globalConfigChecksum }}"
     spec:
       nodeSelector:
       {{- with get .components.ovnkubeNode "nodePlacement" "nodeSelector" }}
@@ -495,5 +534,15 @@ data:
   noOverlaySnat: "{{ get .featureGates.noOverlay "snat" }}"
   transitSubnet: "{{ get .interconnect "v4TransitSwitchSubnet" }}"
   isolationMode: "{{ or (get .featureGates.userDefinedNetworks "advertisedIsolationMode") "strict" }}"
+`
+
+	OvnkubeConfigConfigMapYAML = `
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ovnkube-config
+  namespace: {{ .namespace }}
+data:
+  mtu: "{{ .mtu }}"
 `
 )

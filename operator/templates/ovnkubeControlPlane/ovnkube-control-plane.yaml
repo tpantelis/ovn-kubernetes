@@ -23,6 +23,9 @@ spec:
     type: RollingUpdate
   template:
     metadata:
+      annotations:
+        # Forces a rollout when ovnkube-config changes, since the cluster manager only reads it once, at startup.
+        k8s.ovn.org/config-checksum: "{{ .globalConfigChecksum }}"
       labels:
         name: ovnkube-control-plane
         component: network
