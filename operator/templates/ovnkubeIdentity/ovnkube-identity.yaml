@@ -85,7 +85,7 @@ spec:
             secretName: ovnkube-webhook-cert
       tolerations:
       {{- $tolerations := get .components.ovnkubeIdentity.nodePlacement "tolerations" }}
-      {{- if or (eq $tolerations "") (isNil $tolerations) }}
+      {{- if or (not (hasKey .components.ovnkubeIdentity.nodePlacement "tolerations")) (isNil $tolerations) }}
       - operator: "Exists"
       {{- else if $tolerations }}
 {{ toYaml $tolerations | indent 6 }}

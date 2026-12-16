@@ -173,7 +173,7 @@ spec:
           name: ovnkube-config
       tolerations:
       {{- $tolerations := get .components.ovnkubeControlPlane.nodePlacement "tolerations" }}
-      {{- if or (eq $tolerations "") (isNil $tolerations) }}
+      {{- if or (not (hasKey .components.ovnkubeControlPlane.nodePlacement "tolerations")) (isNil $tolerations) }}
       - operator: "Exists"
       {{- else if $tolerations }}
 {{ toYaml $tolerations | indent 6 }}

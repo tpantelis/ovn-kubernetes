@@ -529,7 +529,7 @@ spec:
           path: /var/run/k8s.cni.cncf.io/devinfo/dp
       tolerations:
       {{- $tolerations := get .components.ovnkubeNode.nodePlacement "tolerations" }}
-      {{- if or (eq $tolerations "") (isNil $tolerations) }}
+      {{- if or (not (hasKey .components.ovnkubeNode.nodePlacement "tolerations")) (isNil $tolerations) }}
       - operator: "Exists"
       {{- else if $tolerations }}
 {{ toYaml $tolerations | indent 6 }}

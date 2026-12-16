@@ -104,6 +104,9 @@ func testRenderAllTemplates() {
 		Expect(daemonSet.Namespace).To(Equal(operatorv1alpha1.DefaultWorkloadNamespace))
 		Expect(daemonSet.Name).To(Equal("ovnkube-node"))
 		Expect(daemonSet.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(HaveLen(64))
+		Expect(daemonSet.Spec.Template.Spec.Tolerations).To(Equal([]corev1.Toleration{
+			{Operator: corev1.TolerationOpExists},
+		}))
 	})
 
 	It("should change the control-plane and node pod templates' checksum annotation when ovnkube-config content changes", func() {
@@ -345,6 +348,20 @@ func testRenderAllTemplates() {
 			Expect(daemonSet.Spec.Template.Spec.Affinity).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.Affinity))
 			Expect(daemonSet.Spec.Template.Spec.Tolerations).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.Tolerations))
 		})
+
+		When("Tolerations is explicitly set to an empty list", func() {
+			BeforeEach(func() {
+				t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.Tolerations = []corev1.Toleration{}
+			})
+
+			It("should render no tolerations, not the catch-all default", func() {
+				manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+				Expect(err).ToNot(HaveOccurred())
+
+				daemonSet := getRenderedManifestContents(manifests[component.OvnkubeNode], "DaemonSet", &appsv1.DaemonSet{})
+				Expect(daemonSet.Spec.Template.Spec.Tolerations).To(BeEmpty())
+			})
+		})
 	})
 
 	When("a resolved component has no template directory", func() {
@@ -500,8 +517,11 @@ spec:
 {{ toYaml . | indent 8 }}
       {{- end }}
       tolerations:
-      {{- with get .components.ovnkubeNode "nodePlacement" "tolerations" }}
-{{ toYaml . | indent 8 }}
+      {{- $tolerations := get .components.ovnkubeNode.nodePlacement "tolerations" }}
+      {{- if or (not (hasKey .components.ovnkubeNode.nodePlacement "tolerations")) (isNil $tolerations) }}
+      - operator: "Exists"
+      {{- else if $tolerations }}
+{{ toYaml $tolerations | indent 8 }}
       {{- end }}
 `
 	NodeIdentityDeploymentYAML = `
