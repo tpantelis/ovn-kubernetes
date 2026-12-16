@@ -55,6 +55,12 @@ rules:
       resources:
           - events
       verbs: ["create", "patch", "update"]
+    # The CSR approver's recorder (mgr.GetEventRecorder) writes events.k8s.io/v1 Events;
+    # only leader election uses the core Events API above.
+    - apiGroups: ["events.k8s.io"]
+      resources:
+          - events
+      verbs: ["create", "patch", "update"]
     - apiGroups: ["certificates.k8s.io"]
       resources:
           - signers
