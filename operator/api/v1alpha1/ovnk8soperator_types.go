@@ -30,6 +30,7 @@ const (
 )
 
 // OVNK8sOperatorSpec defines the desired state of OVNK8sOperator
+// +kubebuilder:validation:XValidation:rule="!has(self.featureGates) || !has(self.featureGates.routing) || !has(self.featureGates.routing.evpn) || !self.featureGates.routing.evpn.enabled || self.gatewayMode == 'local'",message="featureGates.routing.evpn requires gatewayMode to be 'local'; otherwise EVPN never activates"
 type OVNK8sOperatorSpec struct {
 	// Namespace specifies the target namespace for OVN-Kubernetes resources.
 	// +kubebuilder:validation:Required
@@ -111,6 +112,19 @@ type OVNK8sOperatorSpec struct {
 	// Templates use template-level fallbacks for any field left unset.
 	// +optional
 	Components *ComponentsSpec `json:"components,omitempty"`
+
+	// Interconnect configures multi-zone interconnect transit subnets.
+	// +optional
+	Interconnect *InterconnectSpec `json:"interconnect,omitempty"`
+
+	// FeatureGates defines OVN-Kubernetes feature gates to enable.
+	// Each gate is a typed pointer field. Gates that toggle actual behavior
+	// embed FeatureGateSpec, which provides an Enabled field that defaults to
+	// true. Enabled can be set to false to explicitly disable a gate that is
+	// present. Pure grouping fields have no Enabled field so their own presence
+	// enables nothing, only the gates set inside of them.
+	// +optional
+	FeatureGates *FeatureGates `json:"featureGates,omitempty"`
 }
 
 type ComponentsSpec struct {
@@ -205,6 +219,255 @@ type PodNetworkEntry struct {
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=128
 	HostPrefix int32 `json:"hostPrefix"`
+}
+
+// FeatureGates defines OVN-Kubernetes feature gates.
+// +kubebuilder:validation:XValidation:rule="!has(self.noOverlay) || !self.noOverlay.enabled || (has(self.routing) && has(self.routing.routeAdvertisements) && self.routing.routeAdvertisements.enabled)",message="noOverlay requires routing.routeAdvertisements to be set; ovnkube fails to start otherwise"
+type FeatureGates struct {
+	// UserDefinedNetworks enables user-defined network segmentation (UDN)
+	// and groups the UDN-related gates and settings.
+	// +optional
+	UserDefinedNetworks *UserDefinedNetworksSpec `json:"userDefinedNetworks,omitempty"`
+
+	// Routing groups the routing-related gates. Setting the group alone
+	// enables nothing; enable the individual gates inside it.
+	// +optional
+	Routing *RoutingSpec `json:"routing,omitempty"`
+
+	// NoOverlay enables no-overlay mode for the default network. Requires
+	// routing.routeAdvertisements to be set; ovnkube fails to start otherwise.
+	// +optional
+	NoOverlay *NoOverlaySpec `json:"noOverlay,omitempty"`
+
+	// Egress groups the egress-related gates. Setting the group alone
+	// enables nothing; enable the individual gates inside it.
+	// +optional
+	Egress *EgressSpec `json:"egress,omitempty"`
+
+	// NetworkPolicy groups the network-policy-related gates. Setting the
+	// group alone enables nothing; enable the individual gates inside it.
+	// +optional
+	NetworkPolicy *NetworkPolicySpec `json:"networkPolicy,omitempty"`
+
+	// HybridOverlay enables hybrid overlay networking.
+	// +optional
+	HybridOverlay *FeatureGateSpec `json:"hybridOverlay,omitempty"`
+
+	// MultiExternalGateway enables multiple external gateway support and the
+	// AdminPolicyBasedExternalRoutes CRD.
+	// +optional
+	MultiExternalGateway *FeatureGateSpec `json:"multiExternalGateway,omitempty"`
+
+	// PersistentIPs enables persistent IP addresses for VMs.
+	// +optional
+	PersistentIPs *FeatureGateSpec `json:"persistentIPs,omitempty"`
+
+	// DNSNameResolver enables the DNSNameResolver CRD.
+	// +optional
+	DNSNameResolver *FeatureGateSpec `json:"dnsNameResolver,omitempty"`
+
+	// NetworkQoS enables the NetworkQoS CRD.
+	// +optional
+	NetworkQoS *FeatureGateSpec `json:"networkQoS,omitempty"`
+
+	// LFlowCache configures OVN logical flow caching.
+	// +optional
+	LFlowCache *LFlowCacheSpec `json:"lflowCache,omitempty"`
+
+	// Multicast enables multicast support.
+	// +optional
+	Multicast *FeatureGateSpec `json:"multicast,omitempty"`
+
+	// ServiceTemplateSupport enables the Service template CRD.
+	// +optional
+	ServiceTemplateSupport *FeatureGateSpec `json:"serviceTemplateSupport,omitempty"`
+
+	// The identity webhook (ovnkubeIdentity) is deliberately NOT a feature
+	// gate: it is an optional component, enabled via
+	// spec.components.ovnkubeIdentity.enabled=true.
+}
+
+// FeatureGateSpec is embedded by every feature gate that toggles actual
+// behavior. Presence of the containing pointer field enables the gate,
+// since Enabled defaults to true. Enabled set to false becomes an explicit
+// opt-out without removing the gate's other configuration.
+type FeatureGateSpec struct {
+	// Enabled controls whether this feature gate is active. Defaults to
+	// true: setting the gate at all enables it unless Enabled is explicitly
+	// set to false.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:default=true
+	Enabled bool `json:"enabled"`
+}
+
+// UserDefinedNetworksSpec enables UDN and groups its sub-gates and settings.
+// Presence of the group enables user-defined network segmentation, unless
+// Enabled is explicitly set to false.
+type UserDefinedNetworksSpec struct {
+	FeatureGateSpec `json:",inline"`
+
+	// PreconfiguredAddresses enables pre-configured UDN IP addresses.
+	// +optional
+	PreconfiguredAddresses *FeatureGateSpec `json:"preconfiguredAddresses,omitempty"`
+
+	// AdvertisedIsolationMode configures the UDN pod isolation mode.
+	// +optional
+	// +kubebuilder:validation:Enum=strict;loose
+	AdvertisedIsolationMode string `json:"advertisedIsolationMode,omitempty"`
+
+	// DynamicUDNAllocation enables dynamic UDN allocation.
+	// +optional
+	DynamicUDNAllocation *DynamicUDNAllocationSpec `json:"dynamicUDNAllocation,omitempty"`
+
+	// NetworkConnect enables network connectivity features.
+	// +optional
+	NetworkConnect *FeatureGateSpec `json:"networkConnect,omitempty"`
+
+	// Uplink enables uplink and uplink-state tracking. Requires user-defined
+	// network segmentation; ovnkube fails to start otherwise.
+	// +optional
+	Uplink *FeatureGateSpec `json:"uplink,omitempty"`
+}
+
+// RoutingSpec groups the routing-related feature gates. Its own presence enables nothing.
+// +kubebuilder:validation:XValidation:rule="!has(self.evpn) || !self.evpn.enabled || (has(self.routeAdvertisements) && self.routeAdvertisements.enabled)",message="evpn requires routeAdvertisements to be set; ovnkube fails to start otherwise"
+type RoutingSpec struct {
+	// RouteAdvertisements enables BGP route advertisement.
+	// +optional
+	RouteAdvertisements *RouteAdvertisementsSpec `json:"routeAdvertisements,omitempty"`
+
+	// EVPN enables EVPN protocol support. Requires routeAdvertisements to be
+	// set and gatewayMode to be "local"; otherwise ovnkube fails to start, or
+	// silently never activates EVPN, respectively.
+	// +optional
+	EVPN *FeatureGateSpec `json:"evpn,omitempty"`
+}
+
+// RouteAdvertisementsSpec configures BGP route advertisement.
+type RouteAdvertisementsSpec struct {
+	FeatureGateSpec `json:",inline"`
+
+	// AdvertiseDefaultNetwork advertises the default pod network by creating
+	// a RouteAdvertisements object selecting the default network.
+	// +optional
+	AdvertiseDefaultNetwork *bool `json:"advertiseDefaultNetwork,omitempty"`
+}
+
+// EgressSpec groups the egress-related feature gates. Its own presence enables nothing.
+type EgressSpec struct {
+	// IP enables EgressIP CRD support.
+	// +optional
+	IP *EgressIPSpec `json:"ip,omitempty"`
+
+	// Firewall enables EgressFirewall CRD support.
+	// +optional
+	Firewall *FeatureGateSpec `json:"firewall,omitempty"`
+
+	// Qos enables EgressQoS CRD support.
+	// +optional
+	Qos *FeatureGateSpec `json:"qos,omitempty"`
+
+	// Service enables EgressService CRD support.
+	// +optional
+	Service *FeatureGateSpec `json:"service,omitempty"`
+}
+
+// NetworkPolicySpec groups the network-policy-related feature gates. Its own presence enables nothing.
+type NetworkPolicySpec struct {
+	// Admin enables the AdminNetworkPolicy CRD.
+	// +optional
+	Admin *FeatureGateSpec `json:"admin,omitempty"`
+
+	// ICMP allows ICMP and ICMPv6 traffic to bypass network policy
+	// enforcement.
+	// +optional
+	ICMP *FeatureGateSpec `json:"icmp,omitempty"`
+}
+
+// NoOverlaySpec configures no-overlay mode for the default network.
+type NoOverlaySpec struct {
+	FeatureGateSpec `json:",inline"`
+
+	// Snat enables SNAT for outbound traffic in no-overlay mode.
+	// When unset/false, outbound SNAT is disabled.
+	// +optional
+	Snat *bool `json:"snat,omitempty"`
+
+	// ManagedRouting lets OVN-Kubernetes manage the pod network routing
+	// via BGP. When unset, routing is unmanaged.
+	// +optional
+	ManagedRouting *NoOverlayManagedRoutingSpec `json:"managedRouting,omitempty"`
+}
+
+// NoOverlayManagedRoutingSpec configures OVN-Kubernetes-managed BGP routing
+// for no-overlay networks.
+type NoOverlayManagedRoutingSpec struct {
+	FeatureGateSpec `json:",inline"`
+
+	// ASNumber is the AS number used by the BGP speakers on each node for
+	// their default VRF. Defaults to 64512.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=4294967295
+	// +kubebuilder:validation:Format=int64
+	ASNumber *uint32 `json:"asNumber,omitempty"`
+
+	// Topology configures the BGP peering topology. Defaults to full-mesh.
+	// +optional
+	// +kubebuilder:validation:Enum=full-mesh
+	Topology string `json:"topology,omitempty"`
+
+	// FrrNamespace is the namespace where FRR-K8s FRRConfiguration resources
+	// are created. Defaults to frr-k8s-system.
+	// +optional
+	FrrNamespace string `json:"frrNamespace,omitempty"`
+}
+
+// InterconnectSpec configures multi-zone interconnect transit subnets.
+type InterconnectSpec struct {
+	// V4TransitSwitchSubnet specifies the IPv4 transit switch subnet for inter-zone communication.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == '' || (isCIDR(self) && cidr(self).ip().family() == 4)",message="must be a valid IPv4 CIDR"
+	V4TransitSwitchSubnet string `json:"v4TransitSwitchSubnet,omitempty"`
+
+	// V6TransitSwitchSubnet specifies the IPv6 transit switch subnet for inter-zone communication.
+	// +optional
+	// +kubebuilder:validation:XValidation:rule="self == '' || (isCIDR(self) && cidr(self).ip().family() == 6)",message="must be a valid IPv6 CIDR"
+	V6TransitSwitchSubnet string `json:"v6TransitSwitchSubnet,omitempty"`
+}
+
+// EgressIPSpec defines configuration for the EgressIP feature gate.
+type EgressIPSpec struct {
+	FeatureGateSpec `json:",inline"`
+
+	// HealthCheckPort specifies the port used for EgressIP node health checks.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	HealthCheckPort *int32 `json:"healthCheckPort,omitempty"`
+}
+
+// DynamicUDNAllocationSpec defines configuration for the DynamicUDNAllocation feature gate.
+type DynamicUDNAllocationSpec struct {
+	FeatureGateSpec `json:",inline"`
+
+	// DeletionGracePeriod specifies the grace period in seconds before deleting a dynamic UDN.
+	// +optional
+	// +kubebuilder:validation:Minimum=0
+	DeletionGracePeriod *int32 `json:"deletionGracePeriod,omitempty"`
+}
+
+// LFlowCacheSpec defines configuration for the LFlow cache feature gate.
+type LFlowCacheSpec struct {
+	FeatureGateSpec `json:",inline"`
+
+	// CacheLimit specifies the maximum number of logical flow cache entries.
+	// +optional
+	CacheLimit *int32 `json:"cacheLimit,omitempty"`
+
+	// CacheLimitKb specifies the maximum logical flow cache size in kilobytes.
+	// +optional
+	CacheLimitKb *int32 `json:"cacheLimitKb,omitempty"`
 }
 
 // OVNK8sOperatorStatus defines the observed state of OVNK8sOperator.

@@ -329,18 +329,81 @@ Kubernetes API types for the `OVNK8sOperator` CRD. Defines the spec fields, kube
 
 **Key types:**
 - `OVNK8sOperator` - Main CR type
-- `OVNK8sOperatorSpec` - Configuration: namespace, deploymentMode, networks, MTU, imagePullSecrets, components
+- `OVNK8sOperatorSpec` - Configuration: namespace, deploymentMode, networks, MTU, imagePullSecrets, components, interconnect
 - `PodNetworkEntry` - Pod network CIDR with per-node host prefix
 - `ComponentsSpec` - Per-component overrides: enabled state, container images
 - `OptionalComponentSpec` - Extends ComponentSpec with `enabled` field for optional components
 - `ComponentSpec` - Container image overrides for a component
 - `ContainerImage` - Image override by logical name (repository, tag, sha256)
+- `FeatureGates` - OVN-Kubernetes feature gates; see below
 
 **Validation rules:**
 - `namespace` - DNS label pattern, immutable after creation
 - `deploymentMode` - Enum (standard/dpu), immutable after creation
 - `serviceNetworks` - Dual-stack requires one IPv4 and one IPv6 CIDR
 - `podNetworks[*].hostPrefix` - Must be larger than CIDR prefix; IPv4 max /32, IPv6 must be /64
+- `interconnect.v4/v6TransitSwitchSubnet` - Must be a CIDR of the matching family
+- `featureGates.routing.evpn` - CEL requires `routeAdvertisements` set and enabled (`routing`), and `gatewayMode: local` (`OVNK8sOperatorSpec`)
+- `featureGates.noOverlay` - CEL requires `routing.routeAdvertisements` set and enabled
+
+**Feature gates:**
+
+`spec.featureGates` combines pointer presence with an explicit `enabled`
+field. Gates that toggle real behavior embed `FeatureGateSpec`, which adds an
+`Enabled bool` field defaulting to `true` via the CRD schema
+(`+kubebuilder:default=true`): writing the gate at all enables it, and
+`enabled: false` is an explicit opt-out that keeps the gate's other
+configuration in place. Gates with no other configuration use
+`*FeatureGateSpec` directly; gates with configuration embed it (`json:",inline"`)
+alongside their own fields. Related gates are nested under a group
+(`userDefinedNetworks`, `routing`, `egress`, `networkPolicy`).
+
+Grouping types (`RoutingSpec`, `EgressSpec`, `NetworkPolicySpec`) do **not**
+embed `FeatureGateSpec` — their own presence enables nothing, only the gates
+set inside them. `userDefinedNetworks` is the one exception: it is itself a
+gate as well as a group, so its own `enabled` controls UDN independently of
+which UDN sub-gates are also set.
+
+```yaml
+spec:
+  interconnect:
+    v4TransitSwitchSubnet: 100.88.0.0/16    # pure config, not a feature gate; see below
+  featureGates:
+    egress:
+      firewall: {}                      # enabled (defaults to enabled: true)
+      qos:
+        enabled: false                  # present but explicitly disabled
+      ip:
+        healthCheckPort: 9107           # enabled, with config
+    routing:
+      routeAdvertisements: {}           # required by evpn/noOverlay below
+      evpn: {}                          # also requires spec.gatewayMode: local
+    noOverlay: {}                       # requires routing.routeAdvertisements
+```
+
+**Cross-gate dependencies:** some gates only make sense in combination with
+another gate or spec field — `ovnkube` fails to start, or the gate silently
+never activates, otherwise. There are two ways to express this, chosen by
+whether the dependent gate is conceptually a capability *of* its dependency:
+
+- **Nest it** when the gate is a sub-capability of the thing it depends on
+  (`userDefinedNetworks.uplink` requires `userDefinedNetworks` because uplink
+  is a UDN capability). The type then makes the invalid combination
+  unrepresentable, so no CEL rule has to re-state it.
+- **Add a CEL rule** when the gate is its own independent feature that merely
+  requires another gate as a precondition (`routing.evpn` and the top-level
+  `noOverlay` both require `routing.routeAdvertisements`, but are not
+  themselves route-advertisement features). CEL rules check `enabled`, not
+  just presence, since `Enabled`, not presence, controls a gate — e.g.
+  `RoutingSpec`'s rule: `!has(self.evpn) || !self.evpn.enabled ||
+  (has(self.routeAdvertisements) && self.routeAdvertisements.enabled)`.
+
+Because `Enabled` defaults via the CRD schema (`+kubebuilder:default=true`),
+that default is only applied by real API server admission. Go code that
+builds these structs directly — fake clients in unit tests, hand-built CR
+fixtures — bypasses admission and sees the Go zero value (`false`) instead.
+Tests that want a gate enabled must set `Enabled: true` explicitly rather
+than relying on the schema default.
 
 ### `internal/component`
 
@@ -414,37 +477,70 @@ templates/
 ```
 
 **Template data structure:**
-Templates receive a single map with CR spec fields at the root and per-component
-data nested under `.components`:
+Templates receive a flat map: the CR spec marshalled to JSON (so keys are the
+spec's json tags), plus computed fields, with per-component data under
+`components`.
 ```yaml
-# CR spec fields (via structToMap), at the root
+# CR spec fields, at top level (via structToMap)
 namespace: "ovn-kubernetes"
 deploymentMode: "standard"
 k8sAPIServer: "https://172.25.0.2:6443"
 mtu: 1400
 imagePullSecrets: [{name: "my-secret"}]
 
-# Computed fields, also at the root
+# Computed fields
 podNetworkCIDR: "10.244.0.0/16/24,fd00::/48/64"      # Comma-separated CIDR/hostPrefix
 serviceNetworkCIDR: "10.96.0.0/16,fd00:10:96::/112"  # Comma-separated service CIDRs
 
-# .components - resolved components only (ResolveComponents), keyed by resource
-# name. A component's key is present if and only if it's in scope; presence is
-# what hasKey tests, not whatever the CR happened to say. The renderer adds a
-# "containers" key per component (not part of the CR schema) so per-container
-# data, like each container's fully rendered image string, doesn't sit
-# alongside component-level settings like nodePlacement and replicas.
+# Pure config, not a feature gate — no "enabled" field.
+interconnect:
+  v4TransitSwitchSubnet: "100.88.0.0/16"
+
+# Feature gates, exactly as spec.featureGates declares them. The renderer
+# does not transform this tree; omitted gates are simply absent, and
+# "enabled" reflects the CR as written, not a resolved/defaulted value
+# unless it went through real API server admission (see note above).
+featureGates:
+  egress:
+    firewall:
+      enabled: true                                   # no other configuration
+
+# Per-component data. Starts as spec.components (the user's overrides) and is
+# enhanced in place with a "containers" key holding a resolved `image` string
+# per container, kept separate from component-level settings like nodePlacement.
 components:
   ovnkubeControlPlane:
-    replicas: 2
     containers:
       ovnkubeClusterManager:
         image: "ghcr.io/ovn-org/ovn-kubernetes:master"
   ovnkubeNode:
     containers:
       ovnkubeController:
-        image: "ghcr.io/ovn-org/ovn-kubernetes:master"
+        image: "ghcr.io/ovn-org/ovn-kubernetes:master@sha256:abc123..."
 ```
+
+A gate that embeds `FeatureGateSpec` is enabled only when its `enabled` field
+is true, so templates test it with `get ... "enabled"` rather than `hasKey`:
+`get` returns `""` (falsy) both when the gate is entirely absent and when it
+is present with `enabled: false`, so a single check covers both. `hasKey` is
+still the right check for pure grouping fields (`routing`, `egress`,
+`networkPolicy`), which have no `enabled` of their own. Both functions are
+nil-safe at any depth: if the CR sets no feature gates at all, `hasKey` is
+false and `get` returns `""`, so a template default takes over.
+
+```gotemplate
+{{ if get .featureGates.egress.firewall "enabled" }}enable-egress-firewall=true{{ end }}
+{{ if hasKey .featureGates "egress" }}egress group is present{{ end }}
+{{ or (get .interconnect "v4TransitSwitchSubnet") "100.88.0.0/16" }}
+```
+
+The renderer deliberately knows nothing about individual gates — it cannot tell
+a nested gate from a gate's configuration, and does not need to. Whoever adds a
+gate to the `FeatureGates` type also writes the template that consumes it, and
+the two agree because both follow the CR's own structure. See "Cross-gate
+dependencies" above for when a dependency is expressed by nesting (making the
+invalid combination unrepresentable) versus a CEL rule (independent gates with
+a precondition on each other).
 
 **Container image resolution:**
 1. Start with **embedded defaults** from `config.yaml` (or build-time stamps from `images.go`)
@@ -481,9 +577,8 @@ components:
 ```
 
 **Template functions:**
-- `has(needle, haystack)` - Check if string is in a `[]string`/`[]any` list
-- `hasKey(m, key)` - Check if a key exists in a map (e.g., `{{ if hasKey .components "ovnkubeIdentity" }}`)
-- `get(data, keys...)` - Safe nested map traversal, returns "" if any key missing (e.g., `{{ get .components.ovnkubeNode "nodePlacement" "nodeSelector" }}`)
+- `hasKey(map, key)` - Check if a key exists in a map; how optional components and pure grouping feature gate fields are tested (e.g., `{{ if hasKey .components "ovnkubeIdentity" }}`, `{{ if hasKey .featureGates "egress" }}`)
+- `get(data, keys...)` - Safe nested map traversal, returns "" if any key missing; how feature gates that embed `FeatureGateSpec` are tested, via their `enabled` field (e.g., `{{ if get .featureGates.egress.firewall "enabled" }}`, `{{ get .interconnect "v4TransitSwitchSubnet" }}`)
 - `toYaml(value)` - Serialize value to YAML string
 - `indent(spaces, str)` - Prepend each line with N spaces
 - `b64enc(str)` / `b64dec(str)` - Base64 encoding/decoding

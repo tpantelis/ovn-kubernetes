@@ -35,6 +35,7 @@ func testRenderAllTemplates() {
 		globalDir := filepath.Join(t.tempDir, component.Global)
 		Expect(os.MkdirAll(globalDir, 0755)).To(Succeed())
 		Expect(os.WriteFile(filepath.Join(globalDir, "namespace.yaml"), []byte(NamespaceYAML), 0644)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(globalDir, "gates.yaml"), []byte(FeatureGateConfigMapYAML), 0644)).To(Succeed())
 
 		cpDir := filepath.Join(t.tempDir, component.OvnkubeControlPlane)
 		Expect(os.MkdirAll(cpDir, 0755)).To(Succeed())
@@ -54,13 +55,19 @@ func testRenderAllTemplates() {
 		manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 		Expect(err).ToNot(HaveOccurred())
 
-		// Verify global components
-		Expect(manifests).To(HaveKey(component.Global))
-		Expect(manifests[component.Global]).To(HaveLen(1))
-
-		ns := &corev1.Namespace{}
-		unmarshalManifest(manifests[component.Global][0].Content, ns)
+		ns := getRenderedManifestContents(manifests[component.Global], "Namespace", &corev1.Namespace{})
 		Expect(ns.Name).To(Equal(operatorv1alpha1.DefaultWorkloadNamespace))
+
+		cm := getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+		Expect(cm.Data).To(SatisfyAll(
+			HaveKeyWithValue("egressFirewall", "disabled"),
+			HaveKeyWithValue("transitSubnet", BeEmpty()),
+			HaveKeyWithValue("egressQoS", "disabled"),
+			HaveKeyWithValue("hybridOverlay", "disabled"),
+			HaveKeyWithValue("managedRouting", "disabled"),
+			HaveKeyWithValue("managedRoutingTopology", ""),
+			HaveKeyWithValue("isolationMode", "strict"),
+		))
 
 		// Verify ovnkubeControlPlane components
 		Expect(manifests).To(HaveKey(component.OvnkubeControlPlane))
@@ -157,6 +164,106 @@ func testRenderAllTemplates() {
 			// The RBAC rule for ovnkubeIdentity should not be present.
 			clusterRole := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "ClusterRole", &rbacv1.ClusterRole{})
 			Expect(clusterRole.Rules).To(BeEmpty())
+		})
+	})
+
+	When("the CR sets feature gates", func() {
+		It("should expose the gate tree to templates as the CR declares it", func() {
+			// Some enabled
+			t.operatorCR.Spec.FeatureGates = &operatorv1alpha1.FeatureGates{
+				Egress: &operatorv1alpha1.EgressSpec{
+					Firewall: &operatorv1alpha1.FeatureGateSpec{Enabled: true},
+					Qos:      &operatorv1alpha1.FeatureGateSpec{Enabled: true},
+				},
+			}
+			t.operatorCR.Spec.Interconnect = &operatorv1alpha1.InterconnectSpec{
+				V4TransitSwitchSubnet: "100.88.0.0/16",
+			}
+
+			manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+			Expect(err).ToNot(HaveOccurred())
+
+			cm := getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			Expect(cm.Data).To(SatisfyAll(
+				HaveKeyWithValue("egressFirewall", "enabled"),
+				HaveKeyWithValue("transitSubnet", "100.88.0.0/16"),
+				HaveKeyWithValue("egressQoS", "enabled"),
+				HaveKeyWithValue("hybridOverlay", "disabled"),
+				HaveKeyWithValue("managedRouting", "disabled"),
+				HaveKeyWithValue("managedRoutingTopology", ""),
+				HaveKeyWithValue("noOverlaySnat", ""),
+				HaveKeyWithValue("isolationMode", "strict"),
+			))
+
+			// More enabled
+			t.operatorCR.Spec.FeatureGates.HybridOverlay = &operatorv1alpha1.FeatureGateSpec{Enabled: true}
+			t.operatorCR.Spec.FeatureGates.UserDefinedNetworks = &operatorv1alpha1.UserDefinedNetworksSpec{
+				FeatureGateSpec:         operatorv1alpha1.FeatureGateSpec{Enabled: true},
+				AdvertisedIsolationMode: "loose",
+			}
+
+			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+			Expect(err).ToNot(HaveOccurred())
+
+			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			Expect(cm.Data).To(SatisfyAll(
+				HaveKeyWithValue("hybridOverlay", "enabled"),
+				HaveKeyWithValue("managedRouting", "disabled"),
+				HaveKeyWithValue("managedRoutingTopology", ""),
+				HaveKeyWithValue("noOverlaySnat", ""),
+				HaveKeyWithValue("isolationMode", "loose"),
+			))
+
+			// Even more enabled
+			t.operatorCR.Spec.FeatureGates.Routing = &operatorv1alpha1.RoutingSpec{
+				RouteAdvertisements: &operatorv1alpha1.RouteAdvertisementsSpec{
+					FeatureGateSpec: operatorv1alpha1.FeatureGateSpec{Enabled: true},
+				},
+			}
+			t.operatorCR.Spec.FeatureGates.NoOverlay = &operatorv1alpha1.NoOverlaySpec{
+				FeatureGateSpec: operatorv1alpha1.FeatureGateSpec{Enabled: true},
+				Snat:            new(true),
+			}
+
+			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+			Expect(err).ToNot(HaveOccurred())
+
+			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			Expect(cm.Data).To(SatisfyAll(
+				HaveKeyWithValue("managedRouting", "disabled"),
+				HaveKeyWithValue("managedRoutingTopology", ""),
+				HaveKeyWithValue("noOverlaySnat", "true"),
+			))
+
+			// Even more enabled
+			t.operatorCR.Spec.FeatureGates.NoOverlay.ManagedRouting = &operatorv1alpha1.NoOverlayManagedRoutingSpec{
+				FeatureGateSpec: operatorv1alpha1.FeatureGateSpec{Enabled: true},
+				Topology:        "full-mesh",
+				ASNumber:        new(uint32(4200000000)),
+			}
+
+			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+			Expect(err).ToNot(HaveOccurred())
+
+			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			Expect(cm.Data).To(SatisfyAll(
+				HaveKeyWithValue("managedRouting", "enabled"),
+				HaveKeyWithValue("managedRoutingTopology", "full-mesh"),
+				HaveKeyWithValue("managedRoutingASNumber", "4200000000"),
+				HaveKeyWithValue("noOverlaySnat", "true"),
+			))
+
+			// Explicitly disabled despite being present: Enabled, not presence, must control the gate.
+			t.operatorCR.Spec.FeatureGates.Egress.Firewall.Enabled = false
+
+			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+			Expect(err).ToNot(HaveOccurred())
+
+			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			Expect(cm.Data).To(SatisfyAll(
+				HaveKeyWithValue("egressFirewall", "disabled"),
+				HaveKeyWithValue("egressQoS", "enabled"),
+			))
 		})
 	})
 
@@ -370,5 +477,23 @@ spec:
       containers:
       - name: ovnkube-identity
         image: {{ .components.ovnkubeIdentity.containers.ovnkubeIdentity.image }}
+`
+
+	FeatureGateConfigMapYAML = `
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: feature-gates
+  namespace: {{ .namespace }}
+data:
+  egressFirewall: "{{ if get .featureGates.egress.firewall "enabled" }}enabled{{ else }}disabled{{ end }}"
+  egressQoS: "{{ if get .featureGates.egress.qos "enabled" }}enabled{{ else }}disabled{{ end }}"
+  hybridOverlay: "{{ if get .featureGates.hybridOverlay "enabled" }}enabled{{ else }}disabled{{ end }}"
+  managedRouting: "{{ if get .featureGates.noOverlay.managedRouting "enabled" }}enabled{{ else }}disabled{{ end }}"
+  managedRoutingTopology: "{{ get .featureGates.noOverlay.managedRouting "topology" }}"
+  managedRoutingASNumber: "{{ get .featureGates.noOverlay.managedRouting "asNumber" }}"
+  noOverlaySnat: "{{ get .featureGates.noOverlay "snat" }}"
+  transitSubnet: "{{ get .interconnect "v4TransitSwitchSubnet" }}"
+  isolationMode: "{{ or (get .featureGates.userDefinedNetworks "advertisedIsolationMode") "strict" }}"
 `
 )
