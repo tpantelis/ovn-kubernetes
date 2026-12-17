@@ -309,6 +309,10 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
+        # ovnkube.sh passes --host-network-namespace unconditionally, which always overrides
+        # the config file's [kubernetes] host-network-namespace=.
+        - name: OVN_HOST_NETWORK_NAMESPACE
+          value: "{{ .hostNetworkNamespace }}"
         - name: OVN_GATEWAY_MODE
           value: {{ .gatewayMode }}
         - name: OVN_GATEWAY_OPTS

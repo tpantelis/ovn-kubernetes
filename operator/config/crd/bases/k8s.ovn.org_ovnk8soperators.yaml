@@ -5809,6 +5809,17 @@ spec:
                 - shared
                 - local
                 type: string
+              hostNetworkNamespace:
+                default: ovn-host-network
+                description: |-
+                  HostNetworkNamespace is the namespace used to classify host-network pod
+                  traffic for NetworkPolicy and multicast address-set matching. The operator
+                  creates it if it does not already exist and never adopts or deletes an
+                  existing namespace; a platform layer (e.g. OpenShift's CNO) that creates
+                  it with its own labels and policies remains its owner.
+                maxLength: 63
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                type: string
               imagePullSecrets:
                 description: |-
                   ImagePullSecrets references Secrets in the operator's own namespace

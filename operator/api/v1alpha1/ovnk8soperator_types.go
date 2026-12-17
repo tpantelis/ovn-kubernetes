@@ -39,6 +39,17 @@ type OVNK8sOperatorSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="spec.namespace is immutable; delete and recreate the CR to use a different namespace"
 	Namespace string `json:"namespace"`
 
+	// HostNetworkNamespace is the namespace used to classify host-network pod
+	// traffic for NetworkPolicy and multicast address-set matching. The operator
+	// creates it if it does not already exist and never adopts or deletes an
+	// existing namespace; a platform layer (e.g. OpenShift's CNO) that creates
+	// it with its own labels and policies remains its owner.
+	// +optional
+	// +kubebuilder:default=ovn-host-network
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	HostNetworkNamespace string `json:"hostNetworkNamespace,omitempty"`
+
 	// DeploymentMode selects the operator's deployment topology.
 	// "standard" — conventional Interconnect deployment
 	// "dpu" — DPU-side deployment
