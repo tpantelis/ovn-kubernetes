@@ -57,10 +57,18 @@ func testRenderAllTemplates() {
 		manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 		Expect(err).ToNot(HaveOccurred())
 
-		ns := getRenderedManifestContents(manifests[component.Global], "Namespace", &corev1.Namespace{})
+		// Groups are ordered: global first, then resolved components in
+		// embedded-config order.
+		Expect(componentNames(manifests)).To(Equal([]string{
+			component.Global,
+			component.OvnkubeControlPlane,
+			component.OvnkubeNode,
+		}))
+
+		ns := getRenderedManifestContents(getComponentManifests(manifests, component.Global), "Namespace", &corev1.Namespace{})
 		Expect(ns.Name).To(Equal(operatorv1alpha1.DefaultWorkloadNamespace))
 
-		cm := getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+		cm := getRenderedManifestContents(getComponentManifests(manifests, component.Global), "ConfigMap", &corev1.ConfigMap{})
 		Expect(cm.Data).To(SatisfyAll(
 			HaveKeyWithValue("egressFirewall", "disabled"),
 			HaveKeyWithValue("transitSubnet", BeEmpty()),
@@ -74,10 +82,10 @@ func testRenderAllTemplates() {
 		))
 
 		// Verify ovnkubeControlPlane components
-		Expect(manifests).To(HaveKey(component.OvnkubeControlPlane))
-		Expect(manifests[component.OvnkubeControlPlane]).To(HaveLen(3))
+		cpManifests := getComponentManifests(manifests, component.OvnkubeControlPlane)
+		Expect(cpManifests).To(HaveLen(3))
 
-		deployment := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "Deployment", &appsv1.Deployment{})
+		deployment := getRenderedManifestContents(cpManifests, "Deployment", &appsv1.Deployment{})
 		Expect(deployment.Namespace).To(Equal(operatorv1alpha1.DefaultWorkloadNamespace))
 		Expect(deployment.Name).To(Equal("ovnkube-control-plane"))
 		Expect(ptr.Deref(deployment.Spec.Replicas, 0)).To(Equal(int32(2)))
@@ -89,20 +97,20 @@ func testRenderAllTemplates() {
 		}))
 		Expect(deployment.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(HaveLen(64))
 
-		sa := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "ServiceAccount", &corev1.ServiceAccount{})
+		sa := getRenderedManifestContents(cpManifests, "ServiceAccount", &corev1.ServiceAccount{})
 		Expect(sa.Namespace).To(Equal(operatorv1alpha1.DefaultWorkloadNamespace))
 		Expect(sa.Name).To(Equal("ovnkube-cluster-manager"))
 
-		clusterRole := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "ClusterRole", &rbacv1.ClusterRole{})
+		clusterRole := getRenderedManifestContents(cpManifests, "ClusterRole", &rbacv1.ClusterRole{})
 		Expect(clusterRole.Name).To(Equal("ovnkube-cluster-manager"))
 		Expect(clusterRole.Rules).To(BeEmpty())
 
 		// Verify ovnkubeNode components
-		Expect(manifests).To(HaveKey(component.OvnkubeNode))
-		Expect(manifests[component.OvnkubeNode]).To(HaveLen(1))
+		nodeManifests := getComponentManifests(manifests, component.OvnkubeNode)
+		Expect(nodeManifests).To(HaveLen(1))
 
 		daemonSet := &appsv1.DaemonSet{}
-		unmarshalManifest(manifests[component.OvnkubeNode][0].Content, daemonSet)
+		unmarshalManifest(nodeManifests[0].Content, daemonSet)
 		Expect(daemonSet.Namespace).To(Equal(operatorv1alpha1.DefaultWorkloadNamespace))
 		Expect(daemonSet.Name).To(Equal("ovnkube-node"))
 		Expect(daemonSet.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(HaveLen(64))
@@ -115,12 +123,13 @@ func testRenderAllTemplates() {
 		manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 		Expect(err).ToNot(HaveOccurred())
 
-		deployment := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "Deployment", &appsv1.Deployment{})
+		cpManifests := getComponentManifests(manifests, component.OvnkubeControlPlane)
+		deployment := getRenderedManifestContents(cpManifests, "Deployment", &appsv1.Deployment{})
 		checksum := deployment.Spec.Template.Annotations[render.ConfigChecksumAnnotation]
 		Expect(checksum).To(HaveLen(64))
 
 		daemonSet := &appsv1.DaemonSet{}
-		unmarshalManifest(manifests[component.OvnkubeNode][0].Content, daemonSet)
+		unmarshalManifest(getComponentManifests(manifests, component.OvnkubeNode)[0].Content, daemonSet)
 		Expect(daemonSet.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(Equal(checksum))
 
 		t.operatorCR.Spec.MTU = 9000
@@ -128,7 +137,8 @@ func testRenderAllTemplates() {
 		manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 		Expect(err).ToNot(HaveOccurred())
 
-		deployment = getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "Deployment", &appsv1.Deployment{})
+		cpManifests = getComponentManifests(manifests, component.OvnkubeControlPlane)
+		deployment = getRenderedManifestContents(cpManifests, "Deployment", &appsv1.Deployment{})
 		newChecksum := deployment.Spec.Template.Annotations[render.ConfigChecksumAnnotation]
 		Expect(newChecksum).To(SatisfyAll(
 			HaveLen(64),
@@ -136,7 +146,7 @@ func testRenderAllTemplates() {
 		))
 
 		daemonSet = &appsv1.DaemonSet{}
-		unmarshalManifest(manifests[component.OvnkubeNode][0].Content, daemonSet)
+		unmarshalManifest(getComponentManifests(manifests, component.OvnkubeNode)[0].Content, daemonSet)
 		Expect(daemonSet.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(Equal(newChecksum))
 	})
 
@@ -155,7 +165,8 @@ func testRenderAllTemplates() {
 			manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 			Expect(err).ToNot(HaveOccurred())
 
-			deployment := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "Deployment", &appsv1.Deployment{})
+			cpManifests := getComponentManifests(manifests, component.OvnkubeControlPlane)
+			deployment := getRenderedManifestContents(cpManifests, "Deployment", &appsv1.Deployment{})
 			Expect(deployment.Spec.Template.Spec.Containers[0].Image).To(Equal("quay.io/custom/ovn-kube:v2.0.0"))
 		})
 	})
@@ -171,13 +182,15 @@ func testRenderAllTemplates() {
 			manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 			Expect(err).ToNot(HaveOccurred())
 
-			deployment := getRenderedManifestContents(manifests[component.OvnkubeIdentity], "Deployment", &appsv1.Deployment{})
+			identityManifests := getComponentManifests(manifests, component.OvnkubeIdentity)
+			deployment := getRenderedManifestContents(identityManifests, "Deployment", &appsv1.Deployment{})
 			Expect(deployment.Namespace).To(Equal(operatorv1alpha1.DefaultWorkloadNamespace))
 			Expect(deployment.Name).To(Equal("ovnkube-identity"))
 			Expect(deployment.Spec.Template.Spec.Containers).To(HaveLen(1))
 			Expect(deployment.Spec.Template.Spec.Containers[0].Image).To(Equal("example.io/ovnkube:v1.1"))
 
-			clusterRole := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "ClusterRole", &rbacv1.ClusterRole{})
+			cpManifests := getComponentManifests(manifests, component.OvnkubeControlPlane)
+			clusterRole := getRenderedManifestContents(cpManifests, "ClusterRole", &rbacv1.ClusterRole{})
 			Expect(clusterRole.Rules).To(ConsistOf(rbacv1.PolicyRule{
 				APIGroups: []string{"certificates.k8s.io"},
 				Resources: []string{"certificatesigningrequests"},
@@ -197,10 +210,11 @@ func testRenderAllTemplates() {
 			manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 			Expect(err).ToNot(HaveOccurred())
 
-			Expect(manifests).ToNot(HaveKey(component.OvnkubeIdentity))
+			Expect(componentNames(manifests)).ToNot(ContainElement(component.OvnkubeIdentity))
 
 			// The RBAC rule for ovnkubeIdentity should not be present.
-			clusterRole := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "ClusterRole", &rbacv1.ClusterRole{})
+			cpManifests := getComponentManifests(manifests, component.OvnkubeControlPlane)
+			clusterRole := getRenderedManifestContents(cpManifests, "ClusterRole", &rbacv1.ClusterRole{})
 			Expect(clusterRole.Rules).To(BeEmpty())
 		})
 	})
@@ -221,7 +235,7 @@ func testRenderAllTemplates() {
 			manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 			Expect(err).ToNot(HaveOccurred())
 
-			cm := getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			cm := getRenderedManifestContents(getComponentManifests(manifests, component.Global), "ConfigMap", &corev1.ConfigMap{})
 			Expect(cm.Data).To(SatisfyAll(
 				HaveKeyWithValue("egressFirewall", "enabled"),
 				HaveKeyWithValue("transitSubnet", "100.88.0.0/16"),
@@ -245,7 +259,7 @@ func testRenderAllTemplates() {
 			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 			Expect(err).ToNot(HaveOccurred())
 
-			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			cm = getRenderedManifestContents(getComponentManifests(manifests, component.Global), "ConfigMap", &corev1.ConfigMap{})
 			Expect(cm.Data).To(SatisfyAll(
 				HaveKeyWithValue("hybridOverlay", "enabled"),
 				HaveKeyWithValue("managedRouting", "disabled"),
@@ -268,7 +282,7 @@ func testRenderAllTemplates() {
 			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 			Expect(err).ToNot(HaveOccurred())
 
-			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			cm = getRenderedManifestContents(getComponentManifests(manifests, component.Global), "ConfigMap", &corev1.ConfigMap{})
 			Expect(cm.Data).To(SatisfyAll(
 				HaveKeyWithValue("managedRouting", "disabled"),
 				HaveKeyWithValue("managedRoutingTopology", ""),
@@ -285,7 +299,7 @@ func testRenderAllTemplates() {
 			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 			Expect(err).ToNot(HaveOccurred())
 
-			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			cm = getRenderedManifestContents(getComponentManifests(manifests, component.Global), "ConfigMap", &corev1.ConfigMap{})
 			Expect(cm.Data).To(SatisfyAll(
 				HaveKeyWithValue("managedRouting", "enabled"),
 				HaveKeyWithValue("managedRoutingTopology", "full-mesh"),
@@ -302,7 +316,7 @@ func testRenderAllTemplates() {
 			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 			Expect(err).ToNot(HaveOccurred())
 
-			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			cm = getRenderedManifestContents(getComponentManifests(manifests, component.Global), "ConfigMap", &corev1.ConfigMap{})
 			Expect(cm.Data).To(SatisfyAll(
 				HaveKeyWithValue("svcTemplateSupport", "true"),
 				HaveKeyWithValue("egressIP", "true"),
@@ -315,7 +329,7 @@ func testRenderAllTemplates() {
 			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 			Expect(err).ToNot(HaveOccurred())
 
-			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			cm = getRenderedManifestContents(getComponentManifests(manifests, component.Global), "ConfigMap", &corev1.ConfigMap{})
 			Expect(cm.Data).To(SatisfyAll(
 				HaveKeyWithValue("egressFirewall", "disabled"),
 				HaveKeyWithValue("egressQoS", "enabled"),
@@ -365,7 +379,7 @@ func testRenderAllTemplates() {
 			manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 			Expect(err).ToNot(HaveOccurred())
 
-			daemonSet := getRenderedManifestContents(manifests[component.OvnkubeNode], "DaemonSet", &appsv1.DaemonSet{})
+			daemonSet := getRenderedManifestContents(getComponentManifests(manifests, component.OvnkubeNode), "DaemonSet", &appsv1.DaemonSet{})
 			Expect(daemonSet.Spec.Template.Spec.NodeSelector).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.NodeSelector))
 			Expect(daemonSet.Spec.Template.Spec.Affinity).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.Affinity))
 			Expect(daemonSet.Spec.Template.Spec.Tolerations).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.Tolerations))
@@ -380,7 +394,7 @@ func testRenderAllTemplates() {
 				manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
 				Expect(err).ToNot(HaveOccurred())
 
-				daemonSet := getRenderedManifestContents(manifests[component.OvnkubeNode], "DaemonSet", &appsv1.DaemonSet{})
+				daemonSet := getRenderedManifestContents(getComponentManifests(manifests, component.OvnkubeNode), "DaemonSet", &appsv1.DaemonSet{})
 				Expect(daemonSet.Spec.Template.Spec.Tolerations).To(BeEmpty())
 			})
 		})
@@ -466,6 +480,24 @@ func getRenderedManifestContents[T runtime.Object](manifests []*render.RenderedM
 
 	Fail("Rendered manifest not found for Kind " + forKindName)
 	return obj // unreachable, but needed for compiler
+}
+
+func getComponentManifests(manifests []*render.ComponentManifest, name string) []*render.RenderedManifest {
+	for _, comp := range manifests {
+		if comp.Name == name {
+			return comp.Manifests
+		}
+	}
+	Fail("Rendered manifests not found for component " + name)
+	return nil
+}
+
+func componentNames(manifests []*render.ComponentManifest) []string {
+	names := make([]string, 0, len(manifests))
+	for _, comp := range manifests {
+		names = append(names, comp.Name)
+	}
+	return names
 }
 
 var (
