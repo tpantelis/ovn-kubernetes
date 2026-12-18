@@ -17,7 +17,7 @@ spec:
         {
           "k8s.ovn.org/node-subnets": ["{{ $clusterManager }}"],
           "k8s.ovn.org/node-id": ["{{ $clusterManager }}"],
-          "k8s.ovn.org/udn-layer2-node-gateway-router-lrp-tunnel-ids": ["{{ $clusterManager }}"]{{- if get .featureGates.hybridOverlay "enabled" }},
+          "k8s.ovn.org/udn-layer2-node-gateway-router-lrp-tunnel-ids": ["{{ $clusterManager }}"]{{- if isEnabled .featureGates.hybridOverlay "enabled" }},
           "k8s.ovn.org/hybrid-overlay-node-subnet": ["{{ $clusterManager }}"]
           {{- end }}
         }

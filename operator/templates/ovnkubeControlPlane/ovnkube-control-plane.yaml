@@ -154,12 +154,12 @@ spec:
         - name: OVN_GATEWAY_MODE
           value: {{ .gatewayMode }}
         - name: OVN_MULTICAST_ENABLE
-          value: "{{ get .featureGates.multicast "enabled" }}"
+          value: "{{ isEnabled .featureGates.multicast "enabled" }}"
         # ovn-cluster-manager function in ovnkube.sh currently unconditionally passes
         # --egressip-node-healthcheck-port whenever this is set, overriding the config file's
         # [ovnkubernetesfeature] egressip-node-healthcheck-port=.
         - name: OVN_EGRESSIP_ENABLE
-          value: "{{ get .featureGates.egress.ip "enabled" }}"
+          value: "{{ isEnabled .featureGates.egress.ip "enabled" }}"
         {{- with get .featureGates "egress" "ip" "healthCheckPort" }}
         - name: OVN_EGRESSIP_HEALTHCHECK_PORT
           value: "{{ . }}"

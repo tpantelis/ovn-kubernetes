@@ -383,6 +383,9 @@ func templateFuncs(templatesDir string) template.FuncMap {
 			return false
 		},
 		"get": getTemplateFunc,
+		// isEnabled is the boolean counterpart of get, rendering "true"/"false"
+		// — including "false" for a missing path — for boolean gate lookups.
+		"isEnabled": isEnabledTemplateFunc,
 		// isNil reports whether v is a true nil (unset), as opposed to a
 		// non-nil zero-length slice/map from an explicit empty value. Go
 		// template truthiness (with/if) can't tell these apart: both are
@@ -433,6 +436,17 @@ func getTemplateFunc(data any, keys ...string) any {
 	}
 
 	return current
+}
+
+// isEnabled traverses nested maps like get but with boolean semantics: it
+// returns false when any key is missing and the found boolean's value
+// otherwise, so templates render "true"/"false" and never "". Bash reads
+// some boolean env vars as ${VAR:-true}, which treats "" as unset and would
+// silently enable a gate the CR never set.
+// Usage: isEnabled .featureGates.serviceTemplateSupport "enabled"
+func isEnabledTemplateFunc(data any, keys ...string) bool {
+	value, ok := getTemplateFunc(data, keys...).(bool)
+	return ok && value
 }
 
 func includeRawTemplateFunc(path string, templatesDir string) (string, error) {

@@ -163,7 +163,7 @@ rules:
       resources:
           - uplinkstates
       verbs: [ "create", "delete", "patch", "update" ]
-    {{- if or (get .featureGates.routing.routeAdvertisements "enabled") (get .featureGates.noOverlay.managedRouting "enabled") }}
+    {{- if or (isEnabled .featureGates.routing.routeAdvertisements "enabled") (isEnabled .featureGates.noOverlay.managedRouting "enabled") }}
     - apiGroups: ["k8s.ovn.org"]
       resources:
           - routeadvertisements
@@ -193,7 +193,7 @@ rules:
           - pods/status
           - nodes/status
       verbs: [ "patch", "update" ]
-    {{- if get .featureGates.dnsNameResolver "enabled" }}
+    {{- if isEnabled .featureGates.dnsNameResolver "enabled" }}
     - apiGroups: ["network.openshift.io"]
       resources:
           - dnsnameresolvers

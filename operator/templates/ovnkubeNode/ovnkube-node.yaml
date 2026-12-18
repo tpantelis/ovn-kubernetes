@@ -88,7 +88,7 @@ spec:
         - name: OVN_GATEWAY_MODE
           value: {{ .gatewayMode }}
         - name: OVN_ROUTE_ADVERTISEMENTS_ENABLE
-          value: "{{ get .featureGates.routing.routeAdvertisements "enabled" }}"
+          value: "{{ isEnabled .featureGates.routing.routeAdvertisements "enabled" }}"
         - name: ENABLE_IPSEC
           value: "false"
         - name: K8S_NODE
@@ -344,7 +344,7 @@ spec:
         - name: OVN_V6_MASQUERADE_SUBNET
           value: "fd69::/112"
         - name: OVN_MULTICAST_ENABLE
-          value: "{{ get .featureGates.multicast "enabled" }}"
+          value: "{{ isEnabled .featureGates.multicast "enabled" }}"
         # ovnkube-controller-with-node function in ovnkube.sh currently unconditionally passes
         # --egressip-node-healthcheck-port whenever this is set, overriding the config file's
         # [ovnkubernetesfeature] egressip-node-healthcheck-port=. It also uses this directly, in
@@ -352,13 +352,13 @@ spec:
         # file entirely, and --enable-svc-template-support defaults to true regardless of the
         # config file's enable-svc-template-support=, so both must be set here directly.
         - name: OVN_EGRESSIP_ENABLE
-          value: "{{ get .featureGates.egress.ip "enabled" }}"
+          value: "{{ isEnabled .featureGates.egress.ip "enabled" }}"
         {{- with get .featureGates "egress" "ip" "healthCheckPort" }}
         - name: OVN_EGRESSIP_HEALTHCHECK_PORT
           value: "{{ . }}"
         {{- end }}
         - name: OVN_ENABLE_SVC_TEMPLATE_SUPPORT
-          value: "{{ get .featureGates.serviceTemplateSupport "enabled" }}"
+          value: "{{ isEnabled .featureGates.serviceTemplateSupport "enabled" }}"
         - name: OVN_UNPRIVILEGED_MODE
           value: "no"
         - name: OVN_EX_GW_NETWORK_INTERFACE

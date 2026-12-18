@@ -126,19 +126,19 @@ rules:
           - baselineadminnetworkpolicies/status
       verbs: [ "patch" ]
 
-    {{- if get .featureGates.userDefinedNetworks "enabled" }}
+    {{- if isEnabled .featureGates.userDefinedNetworks "enabled" }}
     - apiGroups: ["discovery.k8s.io"]
       resources:
           - endpointslices
       verbs: [ "create", "update", "delete", "deletecollection" ]
     {{- end }}
-    {{- if get .featureGates.dnsNameResolver "enabled" }}
+    {{- if isEnabled .featureGates.dnsNameResolver "enabled" }}
     - apiGroups: ["network.openshift.io"]
       resources:
           - dnsnameresolvers
       verbs: [ "create", "delete", "list", "patch", "update", "watch" ]
     {{- end }}
-    {{- if get .featureGates.routing.routeAdvertisements "enabled" }}
+    {{- if isEnabled .featureGates.routing.routeAdvertisements "enabled" }}
     - apiGroups: ["k8s.ovn.org"]
       resources:
           - routeadvertisements
@@ -152,7 +152,7 @@ rules:
           - frrconfigurations
       verbs: [ "create", "delete", "get", "list", "patch", "update", "watch" ]
     {{- end }}
-    {{- if and (get .featureGates.userDefinedNetworks "enabled") (get .featureGates.userDefinedNetworks.networkConnect "enabled") }}
+    {{- if and (isEnabled .featureGates.userDefinedNetworks "enabled") (isEnabled .featureGates.userDefinedNetworks.networkConnect "enabled") }}
     - apiGroups: ["k8s.ovn.org"]
       resources:
           - clusternetworkconnects
@@ -201,7 +201,7 @@ spec:
         operations:  ["UPDATE"]
         resources:   ["namespaces", "namespaces/status", "namespaces/finalize"]
 
-{{- if and (get .featureGates.userDefinedNetworks "enabled") (get .featureGates.userDefinedNetworks.preconfiguredAddresses "enabled") }}
+{{- if and (isEnabled .featureGates.userDefinedNetworks "enabled") (isEnabled .featureGates.userDefinedNetworks.preconfiguredAddresses "enabled") }}
 ---
 # Prevent changing the default-network annotation on a pod after creation.
 apiVersion: admissionregistration.k8s.io/v1
@@ -279,7 +279,7 @@ spec:
   policyName: egressip-mark-annotation-validation
   validationActions: [Deny]
 
-{{- if and (get .featureGates.userDefinedNetworks "enabled") (get .featureGates.userDefinedNetworks.networkConnect "enabled") }}
+{{- if and (isEnabled .featureGates.userDefinedNetworks "enabled") (isEnabled .featureGates.userDefinedNetworks.networkConnect "enabled") }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy

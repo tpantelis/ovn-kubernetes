@@ -69,6 +69,8 @@ func testRenderAllTemplates() {
 			HaveKeyWithValue("managedRouting", "disabled"),
 			HaveKeyWithValue("managedRoutingTopology", ""),
 			HaveKeyWithValue("isolationMode", "strict"),
+			HaveKeyWithValue("svcTemplateSupport", "false"),
+			HaveKeyWithValue("egressIP", "false"),
 		))
 
 		// Verify ovnkubeControlPlane components
@@ -229,6 +231,8 @@ func testRenderAllTemplates() {
 				HaveKeyWithValue("managedRoutingTopology", ""),
 				HaveKeyWithValue("noOverlaySnat", ""),
 				HaveKeyWithValue("isolationMode", "strict"),
+				HaveKeyWithValue("svcTemplateSupport", "false"),
+				HaveKeyWithValue("egressIP", "false"),
 			))
 
 			// More enabled
@@ -289,7 +293,23 @@ func testRenderAllTemplates() {
 				HaveKeyWithValue("noOverlaySnat", "true"),
 			))
 
+			// isEnabled renders enabled gates as "true".
+			t.operatorCR.Spec.FeatureGates.ServiceTemplateSupport = &operatorv1alpha1.FeatureGateSpec{Enabled: true}
+			t.operatorCR.Spec.FeatureGates.Egress.IP = &operatorv1alpha1.EgressIPSpec{
+				FeatureGateSpec: operatorv1alpha1.FeatureGateSpec{Enabled: true},
+			}
+
+			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+			Expect(err).ToNot(HaveOccurred())
+
+			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			Expect(cm.Data).To(SatisfyAll(
+				HaveKeyWithValue("svcTemplateSupport", "true"),
+				HaveKeyWithValue("egressIP", "true"),
+			))
+
 			// Explicitly disabled despite being present: Enabled, not presence, must control the gate.
+			t.operatorCR.Spec.FeatureGates.ServiceTemplateSupport.Enabled = false
 			t.operatorCR.Spec.FeatureGates.Egress.Firewall.Enabled = false
 
 			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
@@ -299,6 +319,8 @@ func testRenderAllTemplates() {
 			Expect(cm.Data).To(SatisfyAll(
 				HaveKeyWithValue("egressFirewall", "disabled"),
 				HaveKeyWithValue("egressQoS", "enabled"),
+				HaveKeyWithValue("svcTemplateSupport", "false"),
+				HaveKeyWithValue("egressIP", "true"),
 			))
 		})
 	})
@@ -553,6 +575,8 @@ data:
   managedRoutingASNumber: "{{ get .featureGates.noOverlay.managedRouting "asNumber" }}"
   noOverlaySnat: "{{ get .featureGates.noOverlay "snat" }}"
   transitSubnet: "{{ get .interconnect "v4TransitSwitchSubnet" }}"
+  svcTemplateSupport: "{{ isEnabled .featureGates.serviceTemplateSupport "enabled" }}"
+  egressIP: "{{ isEnabled .featureGates.egress.ip "enabled" }}"
   isolationMode: "{{ or (get .featureGates.userDefinedNetworks "advertisedIsolationMode") "strict" }}"
 `
 

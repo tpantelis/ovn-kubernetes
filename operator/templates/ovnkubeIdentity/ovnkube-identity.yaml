@@ -78,7 +78,7 @@ spec:
           - name: OVNKUBE_LOGLEVEL
             value: "{{ or (get .components.ovnkubeIdentity.logging "level") 4 }}"
           - name: OVN_HYBRID_OVERLAY_ENABLE
-            value: "{{ get .featureGates.hybridOverlay "enabled" }}"
+            value: "{{ isEnabled .featureGates.hybridOverlay "enabled" }}"
       volumes:
         - name: webhook-cert
           secret:

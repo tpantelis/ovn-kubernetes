@@ -35,23 +35,20 @@ data:
     [default]
     mtu="{{ .mtu }}"
     cluster-subnets="{{ .podNetworkCIDR }}"
-{{- if get .featureGates.noOverlay "enabled" }}
+{{- if isEnabled .featureGates.noOverlay "enabled" }}
     transport="no-overlay"
 {{- end }}
 {{- if hasKey .featureGates "lflowCache" }}
-{{- if get .featureGates.lflowCache "enabled" }}
-    enable-lflow-cache=true
+    # ovnkube defaults enable-lflow-cache to true, so a present gate must
+    # state its value explicitly rather than omit the line.
+    enable-lflow-cache={{ isEnabled .featureGates.lflowCache "enabled" }}
+{{- if isEnabled .featureGates.lflowCache "enabled" }}
 {{- with get .featureGates "lflowCache" "cacheLimit" }}
     lflow-cache-limit={{ . }}
 {{- end }}
 {{- with get .featureGates "lflowCache" "cacheLimitKb" }}
     lflow-cache-limit-kb={{ . }}
 {{- end }}
-{{- else }}
-    # Gate present but disabled: state it explicitly. ovnkube defaults
-    # enable-lflow-cache to true, so omitting this would leave the cache
-    # running even though the gate was turned off.
-    enable-lflow-cache=false
 {{- end }}
 {{- end }}
 
@@ -59,80 +56,50 @@ data:
     apiserver="{{ .k8sAPIServer }}"
     service-cidrs="{{ .serviceNetworkCIDR }}"
     ovn-config-namespace="{{ .namespace }}"
-{{- if .emptyLbEvents }}
-    ovn-empty-lb-events=true
-{{- end }}
+    ovn-empty-lb-events={{ isEnabled . "emptyLbEvents" }}
 
     [ovnkubernetesfeature]
-{{- if get .featureGates.networkPolicy.admin "enabled" }}
-    enable-admin-network-policy=true
-{{- end }}
-{{- if get .featureGates.networkPolicy.icmp "enabled" }}
-    allow-icmp-network-policy=true
-{{- end }}
-{{- if get .featureGates.egress.ip "enabled" }}
-    enable-egress-ip=true
+    enable-admin-network-policy={{ isEnabled .featureGates.networkPolicy.admin "enabled" }}
+    allow-icmp-network-policy={{ isEnabled .featureGates.networkPolicy.icmp "enabled" }}
+    enable-egress-ip={{ isEnabled .featureGates.egress.ip "enabled" }}
+{{- if isEnabled .featureGates.egress.ip "enabled" }}
 {{- with get .featureGates "egress" "ip" "healthCheckPort" }}
     egressip-node-healthcheck-port={{ . }}
 {{- end }}
 {{- end }}
-{{- if get .featureGates.egress.firewall "enabled" }}
-    enable-egress-firewall=true
-{{- end }}
-{{- if get .featureGates.egress.qos "enabled" }}
-    enable-egress-qos=true
-{{- end }}
-{{- if get .featureGates.egress.service "enabled" }}
-    enable-egress-service=true
-{{- end }}
-{{- if get .featureGates.userDefinedNetworks "enabled" }}
-    # enable-network-segmentation requires enable-multi-network; ovnkube
-    # rejects the former without the latter. The uplink and dynamicUDNAllocation
-    # child flags below have the same requirement, so they must stay nested
-    # inside this block rather than gated on their own enabled field alone.
-    enable-multi-network=true
-    enable-multi-networkpolicy=true
-    enable-network-segmentation=true
+    enable-egress-firewall={{ isEnabled .featureGates.egress.firewall "enabled" }}
+    enable-egress-qos={{ isEnabled .featureGates.egress.qos "enabled" }}
+    enable-egress-service={{ isEnabled .featureGates.egress.service "enabled" }}
+    enable-multi-network={{ isEnabled .featureGates.userDefinedNetworks "enabled" }}
+    enable-multi-networkpolicy={{ isEnabled .featureGates.userDefinedNetworks "enabled" }}
+    enable-network-segmentation={{ isEnabled .featureGates.userDefinedNetworks "enabled" }}
+{{- if isEnabled .featureGates.userDefinedNetworks "enabled" }}
+    # ovnkube refuses to start when enable-dynamic-udn-allocation or
+    # enable-uplink is true without enable-network-segmentation (rendered
+    # above), and network-connect and preconfigured-udn-addresses are inert
+    # without it. Nesting the child gates in this block keeps a CR that sets
+    # a child without the UDN gate from producing a broken or misleading
+    # config.
 {{- with get .featureGates "userDefinedNetworks" "advertisedIsolationMode" }}
     advertised-udn-isolation-mode={{ . }}
 {{- end }}
-{{- if get .featureGates.userDefinedNetworks.networkConnect "enabled" }}
-    enable-network-connect=true
-{{- end }}
-{{- if get .featureGates.userDefinedNetworks.preconfiguredAddresses "enabled" }}
-    enable-preconfigured-udn-addresses=true
-{{- end }}
-{{- if get .featureGates.userDefinedNetworks.dynamicUDNAllocation "enabled" }}
-    enable-dynamic-udn-allocation=true
+    enable-network-connect={{ isEnabled .featureGates.userDefinedNetworks.networkConnect "enabled" }}
+    enable-preconfigured-udn-addresses={{ isEnabled .featureGates.userDefinedNetworks.preconfiguredAddresses "enabled" }}
+    enable-dynamic-udn-allocation={{ isEnabled .featureGates.userDefinedNetworks.dynamicUDNAllocation "enabled" }}
+{{- if isEnabled .featureGates.userDefinedNetworks.dynamicUDNAllocation "enabled" }}
 {{- with get .featureGates "userDefinedNetworks" "dynamicUDNAllocation" "deletionGracePeriod" }}
     udn-deletion-grace-period={{ . }}s
 {{- end }}
 {{- end }}
-{{- if get .featureGates.userDefinedNetworks.uplink "enabled" }}
-    enable-uplink=true
+    enable-uplink={{ isEnabled .featureGates.userDefinedNetworks.uplink "enabled" }}
 {{- end }}
-{{- end }}
-{{- if get .featureGates.routing.routeAdvertisements "enabled" }}
-    enable-route-advertisements=true
-{{- end }}
-{{- if get .featureGates.routing.evpn "enabled" }}
-    enable-evpn=true
-{{- end }}
-{{- if get .featureGates.multiExternalGateway "enabled" }}
-    enable-multi-external-gateway=true
-{{- end }}
-{{- if get .featureGates.persistentIPs "enabled" }}
-    enable-persistent-ips=true
-{{- end }}
-{{- if get .featureGates.dnsNameResolver "enabled" }}
-    enable-dns-name-resolver=true
-{{- end }}
-{{- if get .featureGates.serviceTemplateSupport "enabled" }}
-    enable-svc-template-support=true
-{{- end }}
-{{- if get .featureGates.networkQoS "enabled" }}
-    enable-network-qos=true
-{{- end }}
+    enable-route-advertisements={{ isEnabled .featureGates.routing.routeAdvertisements "enabled" }}
+    enable-evpn={{ isEnabled .featureGates.routing.evpn "enabled" }}
+    enable-multi-external-gateway={{ isEnabled .featureGates.multiExternalGateway "enabled" }}
+    enable-persistent-ips={{ isEnabled .featureGates.persistentIPs "enabled" }}
+    enable-dns-name-resolver={{ isEnabled .featureGates.dnsNameResolver "enabled" }}
+    enable-svc-template-support={{ isEnabled .featureGates.serviceTemplateSupport "enabled" }}
+    enable-network-qos={{ isEnabled .featureGates.networkQoS "enabled" }}
 
     [gateway]
     mode={{ .gatewayMode }}
@@ -153,30 +120,28 @@ data:
     v6-transit-subnet={{ . }}
 {{- end }}
 
-{{- if get .featureGates.noOverlay "enabled" }}
+{{- if isEnabled .featureGates.noOverlay "enabled" }}
 
     [no-overlay]
-{{- if get .featureGates.noOverlay "snat" }}
-    outbound-snat=enabled
-{{- else }}
-    outbound-snat=disabled
-{{- end }}
-    routing={{ if get .featureGates.noOverlay.managedRouting "enabled" }}managed{{ else }}unmanaged{{ end }}
+    outbound-snat={{ if isEnabled .featureGates.noOverlay "snat" }}enabled{{ else }}disabled{{ end }}
+    routing={{ if isEnabled .featureGates.noOverlay.managedRouting "enabled" }}managed{{ else }}unmanaged{{ end }}
 {{- end }}
 
-{{- if and (get .featureGates.noOverlay "enabled") (get .featureGates.noOverlay.managedRouting "enabled") }}
+{{- if and (isEnabled .featureGates.noOverlay "enabled") (isEnabled .featureGates.noOverlay.managedRouting "enabled") }}
     [bgp-managed]
     as-number={{ or (get .featureGates.noOverlay.managedRouting "asNumber") 64512 }}
     topology={{ or (get .featureGates.noOverlay.managedRouting "topology") "full-mesh" }}
     frr-namespace={{ or (get .featureGates.noOverlay.managedRouting "frrNamespace") "frr-k8s-system" }}
 {{- end }}
 
-{{- if get .featureGates.hybridOverlay "enabled" }}
+{{- if isEnabled .featureGates.hybridOverlay "enabled" }}
     [hybridoverlay]
     enabled=true
 {{- end }}
 
-{{- if and (get .featureGates.routing.routeAdvertisements "enabled") (get .featureGates.routing.routeAdvertisements "advertiseDefaultNetwork") }}
+{{- $advertiseDefaultNetwork := and (isEnabled .featureGates.routing.routeAdvertisements "enabled")
+    (isEnabled .featureGates.routing.routeAdvertisements "advertiseDefaultNetwork") }}
+{{- if $advertiseDefaultNetwork }}
 ---
 apiVersion: k8s.ovn.org/v1
 kind: RouteAdvertisements
