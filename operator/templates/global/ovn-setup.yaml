@@ -40,15 +40,14 @@ data:
 {{- end }}
 {{- if hasKey .featureGates "lflowCache" }}
     # ovnkube defaults enable-lflow-cache to true, so a present gate must
-    # state its value explicitly rather than omit the line.
+    # state its value explicitly rather than omit the line; the cache limits
+    # below are inert while the cache is disabled.
     enable-lflow-cache={{ isEnabled .featureGates.lflowCache "enabled" }}
-{{- if isEnabled .featureGates.lflowCache "enabled" }}
 {{- with get .featureGates "lflowCache" "cacheLimit" }}
     lflow-cache-limit={{ . }}
 {{- end }}
 {{- with get .featureGates "lflowCache" "cacheLimitKb" }}
     lflow-cache-limit-kb={{ . }}
-{{- end }}
 {{- end }}
 {{- end }}
 

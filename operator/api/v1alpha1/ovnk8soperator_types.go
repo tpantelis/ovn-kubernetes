@@ -360,10 +360,6 @@ type FeatureGates struct {
 	// ServiceTemplateSupport enables the Service template CRD.
 	// +optional
 	ServiceTemplateSupport *FeatureGateSpec `json:"serviceTemplateSupport,omitempty"`
-
-	// The identity webhook (ovnkubeIdentity) is deliberately NOT a feature
-	// gate: it is an optional component, enabled via
-	// spec.components.ovnkubeIdentity.enabled=true.
 }
 
 // FeatureGateSpec is embedded by every feature gate that toggles actual

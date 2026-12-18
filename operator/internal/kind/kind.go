@@ -5,6 +5,8 @@
 // deploys, and validates.
 package kind
 
+import "k8s.io/apimachinery/pkg/runtime/schema"
+
 const (
 	APIService                       = "APIService"
 	ClusterRole                      = "ClusterRole"
@@ -43,4 +45,12 @@ const (
 	ValidatingAdmissionPolicy        = "ValidatingAdmissionPolicy"
 	ValidatingAdmissionPolicyBinding = "ValidatingAdmissionPolicyBinding"
 	ValidatingWebhookConfiguration   = "ValidatingWebhookConfiguration"
+)
+
+var (
+	RouteAdvertisementsGVK = schema.GroupVersionKind{
+		Group:   "k8s.ovn.org",
+		Version: "v1",
+		Kind:    "RouteAdvertisements",
+	}
 )
