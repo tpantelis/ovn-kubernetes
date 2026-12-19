@@ -49,6 +49,8 @@ func testRenderAllTemplates() {
 		nodeIdentityDir := filepath.Join(t.tempDir, component.OvnkubeIdentity)
 		Expect(os.MkdirAll(nodeIdentityDir, 0755)).To(Succeed())
 		Expect(os.WriteFile(filepath.Join(nodeIdentityDir, "deployment.yaml"), []byte(NodeIdentityDeploymentYAML), 0644)).To(Succeed())
+
+		Expect(os.WriteFile(filepath.Join(globalDir, "ovnkube-config.yaml"), []byte(OvnkubeConfigConfigMapYAML), 0644)).To(Succeed())
 	})
 
 	It("should render global and component templates", func() {
@@ -67,6 +69,8 @@ func testRenderAllTemplates() {
 			HaveKeyWithValue("managedRouting", "disabled"),
 			HaveKeyWithValue("managedRoutingTopology", ""),
 			HaveKeyWithValue("isolationMode", "strict"),
+			HaveKeyWithValue("svcTemplateSupport", "false"),
+			HaveKeyWithValue("egressIP", "false"),
 		))
 
 		// Verify ovnkubeControlPlane components
@@ -83,6 +87,7 @@ func testRenderAllTemplates() {
 		Expect(deployment.Spec.Template.Spec.ImagePullSecrets).To(Equal([]corev1.LocalObjectReference{
 			{Name: "my-registry-secret"},
 		}))
+		Expect(deployment.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(HaveLen(64))
 
 		sa := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "ServiceAccount", &corev1.ServiceAccount{})
 		Expect(sa.Namespace).To(Equal(operatorv1alpha1.DefaultWorkloadNamespace))
@@ -100,6 +105,39 @@ func testRenderAllTemplates() {
 		unmarshalManifest(manifests[component.OvnkubeNode][0].Content, daemonSet)
 		Expect(daemonSet.Namespace).To(Equal(operatorv1alpha1.DefaultWorkloadNamespace))
 		Expect(daemonSet.Name).To(Equal("ovnkube-node"))
+		Expect(daemonSet.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(HaveLen(64))
+		Expect(daemonSet.Spec.Template.Spec.Tolerations).To(Equal([]corev1.Toleration{
+			{Operator: corev1.TolerationOpExists},
+		}))
+	})
+
+	It("should change the control-plane and node pod templates' checksum annotation when ovnkube-config content changes", func() {
+		manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+		Expect(err).ToNot(HaveOccurred())
+
+		deployment := getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "Deployment", &appsv1.Deployment{})
+		checksum := deployment.Spec.Template.Annotations[render.ConfigChecksumAnnotation]
+		Expect(checksum).To(HaveLen(64))
+
+		daemonSet := &appsv1.DaemonSet{}
+		unmarshalManifest(manifests[component.OvnkubeNode][0].Content, daemonSet)
+		Expect(daemonSet.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(Equal(checksum))
+
+		t.operatorCR.Spec.MTU = 9000
+
+		manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+		Expect(err).ToNot(HaveOccurred())
+
+		deployment = getRenderedManifestContents(manifests[component.OvnkubeControlPlane], "Deployment", &appsv1.Deployment{})
+		newChecksum := deployment.Spec.Template.Annotations[render.ConfigChecksumAnnotation]
+		Expect(newChecksum).To(SatisfyAll(
+			HaveLen(64),
+			Not(Equal(checksum)),
+		))
+
+		daemonSet = &appsv1.DaemonSet{}
+		unmarshalManifest(manifests[component.OvnkubeNode][0].Content, daemonSet)
+		Expect(daemonSet.Spec.Template.Annotations[render.ConfigChecksumAnnotation]).To(Equal(newChecksum))
 	})
 
 	When("the CR overrides a container image", func() {
@@ -193,6 +231,8 @@ func testRenderAllTemplates() {
 				HaveKeyWithValue("managedRoutingTopology", ""),
 				HaveKeyWithValue("noOverlaySnat", ""),
 				HaveKeyWithValue("isolationMode", "strict"),
+				HaveKeyWithValue("svcTemplateSupport", "false"),
+				HaveKeyWithValue("egressIP", "false"),
 			))
 
 			// More enabled
@@ -253,7 +293,23 @@ func testRenderAllTemplates() {
 				HaveKeyWithValue("noOverlaySnat", "true"),
 			))
 
+			// isEnabled renders enabled gates as "true".
+			t.operatorCR.Spec.FeatureGates.ServiceTemplateSupport = &operatorv1alpha1.FeatureGateSpec{Enabled: true}
+			t.operatorCR.Spec.FeatureGates.Egress.IP = &operatorv1alpha1.EgressIPSpec{
+				FeatureGateSpec: operatorv1alpha1.FeatureGateSpec{Enabled: true},
+			}
+
+			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+			Expect(err).ToNot(HaveOccurred())
+
+			cm = getRenderedManifestContents(manifests[component.Global], "ConfigMap", &corev1.ConfigMap{})
+			Expect(cm.Data).To(SatisfyAll(
+				HaveKeyWithValue("svcTemplateSupport", "true"),
+				HaveKeyWithValue("egressIP", "true"),
+			))
+
 			// Explicitly disabled despite being present: Enabled, not presence, must control the gate.
+			t.operatorCR.Spec.FeatureGates.ServiceTemplateSupport.Enabled = false
 			t.operatorCR.Spec.FeatureGates.Egress.Firewall.Enabled = false
 
 			manifests, err = t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
@@ -263,6 +319,8 @@ func testRenderAllTemplates() {
 			Expect(cm.Data).To(SatisfyAll(
 				HaveKeyWithValue("egressFirewall", "disabled"),
 				HaveKeyWithValue("egressQoS", "enabled"),
+				HaveKeyWithValue("svcTemplateSupport", "false"),
+				HaveKeyWithValue("egressIP", "true"),
 			))
 		})
 	})
@@ -311,6 +369,20 @@ func testRenderAllTemplates() {
 			Expect(daemonSet.Spec.Template.Spec.NodeSelector).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.NodeSelector))
 			Expect(daemonSet.Spec.Template.Spec.Affinity).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.Affinity))
 			Expect(daemonSet.Spec.Template.Spec.Tolerations).To(Equal(t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.Tolerations))
+		})
+
+		When("Tolerations is explicitly set to an empty list", func() {
+			BeforeEach(func() {
+				t.operatorCR.Spec.Components.OVNKubeNode.NodePlacement.Tolerations = []corev1.Toleration{}
+			})
+
+			It("should render no tolerations, not the catch-all default", func() {
+				manifests, err := t.renderer.RenderAllTemplates(t.operatorCR, render.RenderOptions{})
+				Expect(err).ToNot(HaveOccurred())
+
+				daemonSet := getRenderedManifestContents(manifests[component.OvnkubeNode], "DaemonSet", &appsv1.DaemonSet{})
+				Expect(daemonSet.Spec.Template.Spec.Tolerations).To(BeEmpty())
+			})
 		})
 	})
 
@@ -413,6 +485,9 @@ metadata:
 spec:
   replicas: {{ .components.ovnkubeControlPlane.replicas }}
   template:
+    metadata:
+      annotations:
+        k8s.ovn.org/config-checksum: "{{ .globalConfigChecksum }}"
     spec:
       containers:
       - name: ovnkube-cluster-manager
@@ -451,6 +526,9 @@ metadata:
   namespace: {{ .namespace }}
 spec:
   template:
+    metadata:
+      annotations:
+        k8s.ovn.org/config-checksum: "{{ .globalConfigChecksum }}"
     spec:
       nodeSelector:
       {{- with get .components.ovnkubeNode "nodePlacement" "nodeSelector" }}
@@ -461,8 +539,11 @@ spec:
 {{ toYaml . | indent 8 }}
       {{- end }}
       tolerations:
-      {{- with get .components.ovnkubeNode "nodePlacement" "tolerations" }}
-{{ toYaml . | indent 8 }}
+      {{- $tolerations := get .components.ovnkubeNode.nodePlacement "tolerations" }}
+      {{- if or (not (hasKey .components.ovnkubeNode.nodePlacement "tolerations")) (isNil $tolerations) }}
+      - operator: "Exists"
+      {{- else if $tolerations }}
+{{ toYaml $tolerations | indent 8 }}
       {{- end }}
 `
 	NodeIdentityDeploymentYAML = `
@@ -494,6 +575,18 @@ data:
   managedRoutingASNumber: "{{ get .featureGates.noOverlay.managedRouting "asNumber" }}"
   noOverlaySnat: "{{ get .featureGates.noOverlay "snat" }}"
   transitSubnet: "{{ get .interconnect "v4TransitSwitchSubnet" }}"
+  svcTemplateSupport: "{{ isEnabled .featureGates.serviceTemplateSupport "enabled" }}"
+  egressIP: "{{ isEnabled .featureGates.egress.ip "enabled" }}"
   isolationMode: "{{ or (get .featureGates.userDefinedNetworks "advertisedIsolationMode") "strict" }}"
+`
+
+	OvnkubeConfigConfigMapYAML = `
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ovnkube-config
+  namespace: {{ .namespace }}
+data:
+  mtu: "{{ .mtu }}"
 `
 )

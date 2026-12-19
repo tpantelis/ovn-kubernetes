@@ -1,0 +1,159 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  namespace: "{{ .namespace }}"
+  name: ovn-k8s-configmap
+rules:
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["get", "watch", "list"]
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - create
+  - get
+  - list
+  - update
+---
+# ovnkube-config ConfigMap
+#
+# Complete ovnkube.conf for the ovnkube binary, mounted at
+# /run/ovnkube-config/ovnkube.conf and passed via --config-file to every
+# component. Sections not relevant to a given component (e.g. [gateway] for
+# ovnkube-control-plane) are parsed and simply unused — gcfg does not error
+# on a recognized-but-irrelevant section.
+kind: ConfigMap
+apiVersion: v1
+metadata:
+  name: ovnkube-config
+  namespace: "{{ .namespace }}"
+data:
+  ovnkube.conf: |
+    [default]
+    mtu="{{ .mtu }}"
+    cluster-subnets="{{ .podNetworkCIDR }}"
+{{- if isEnabled .featureGates.noOverlay "enabled" }}
+    transport="no-overlay"
+{{- end }}
+{{- if hasKey .featureGates "lflowCache" }}
+    # ovnkube defaults enable-lflow-cache to true, so a present gate must
+    # state its value explicitly rather than omit the line.
+    enable-lflow-cache={{ isEnabled .featureGates.lflowCache "enabled" }}
+{{- if isEnabled .featureGates.lflowCache "enabled" }}
+{{- with get .featureGates "lflowCache" "cacheLimit" }}
+    lflow-cache-limit={{ . }}
+{{- end }}
+{{- with get .featureGates "lflowCache" "cacheLimitKb" }}
+    lflow-cache-limit-kb={{ . }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+    [kubernetes]
+    apiserver="{{ .k8sAPIServer }}"
+    service-cidrs="{{ .serviceNetworkCIDR }}"
+    ovn-config-namespace="{{ .namespace }}"
+    ovn-empty-lb-events={{ isEnabled . "emptyLbEvents" }}
+
+    [ovnkubernetesfeature]
+    enable-admin-network-policy={{ isEnabled .featureGates.networkPolicy.admin "enabled" }}
+    allow-icmp-network-policy={{ isEnabled .featureGates.networkPolicy.icmp "enabled" }}
+    enable-egress-ip={{ isEnabled .featureGates.egress.ip "enabled" }}
+{{- if isEnabled .featureGates.egress.ip "enabled" }}
+{{- with get .featureGates "egress" "ip" "healthCheckPort" }}
+    egressip-node-healthcheck-port={{ . }}
+{{- end }}
+{{- end }}
+    enable-egress-firewall={{ isEnabled .featureGates.egress.firewall "enabled" }}
+    enable-egress-qos={{ isEnabled .featureGates.egress.qos "enabled" }}
+    enable-egress-service={{ isEnabled .featureGates.egress.service "enabled" }}
+    enable-multi-network={{ isEnabled .featureGates.userDefinedNetworks "enabled" }}
+    enable-multi-networkpolicy={{ isEnabled .featureGates.userDefinedNetworks "enabled" }}
+    enable-network-segmentation={{ isEnabled .featureGates.userDefinedNetworks "enabled" }}
+{{- if isEnabled .featureGates.userDefinedNetworks "enabled" }}
+    # ovnkube refuses to start when enable-dynamic-udn-allocation or
+    # enable-uplink is true without enable-network-segmentation (rendered
+    # above), and network-connect and preconfigured-udn-addresses are inert
+    # without it. Nesting the child gates in this block keeps a CR that sets
+    # a child without the UDN gate from producing a broken or misleading
+    # config.
+{{- with get .featureGates "userDefinedNetworks" "advertisedIsolationMode" }}
+    advertised-udn-isolation-mode={{ . }}
+{{- end }}
+    enable-network-connect={{ isEnabled .featureGates.userDefinedNetworks.networkConnect "enabled" }}
+    enable-preconfigured-udn-addresses={{ isEnabled .featureGates.userDefinedNetworks.preconfiguredAddresses "enabled" }}
+    enable-dynamic-udn-allocation={{ isEnabled .featureGates.userDefinedNetworks.dynamicUDNAllocation "enabled" }}
+{{- if isEnabled .featureGates.userDefinedNetworks.dynamicUDNAllocation "enabled" }}
+{{- with get .featureGates "userDefinedNetworks" "dynamicUDNAllocation" "deletionGracePeriod" }}
+    udn-deletion-grace-period={{ . }}s
+{{- end }}
+{{- end }}
+    enable-uplink={{ isEnabled .featureGates.userDefinedNetworks.uplink "enabled" }}
+{{- end }}
+    enable-route-advertisements={{ isEnabled .featureGates.routing.routeAdvertisements "enabled" }}
+    enable-evpn={{ isEnabled .featureGates.routing.evpn "enabled" }}
+    enable-multi-external-gateway={{ isEnabled .featureGates.multiExternalGateway "enabled" }}
+    enable-persistent-ips={{ isEnabled .featureGates.persistentIPs "enabled" }}
+    enable-dns-name-resolver={{ isEnabled .featureGates.dnsNameResolver "enabled" }}
+    enable-svc-template-support={{ isEnabled .featureGates.serviceTemplateSupport "enabled" }}
+    enable-network-qos={{ isEnabled .featureGates.networkQoS "enabled" }}
+
+    [gateway]
+    mode={{ .gatewayMode }}
+    nodeport=true
+{{- with .v4JoinSubnet }}
+    v4-join-subnet={{ . }}
+{{- end }}
+{{- with .v6JoinSubnet }}
+    v6-join-subnet={{ . }}
+{{- end }}
+
+
+    [clustermanager]
+{{- with get . "interconnect" "v4TransitSwitchSubnet" }}
+    v4-transit-subnet={{ . }}
+{{- end }}
+{{- with get . "interconnect" "v6TransitSwitchSubnet" }}
+    v6-transit-subnet={{ . }}
+{{- end }}
+
+{{- if isEnabled .featureGates.noOverlay "enabled" }}
+
+    [no-overlay]
+    outbound-snat={{ if isEnabled .featureGates.noOverlay "snat" }}enabled{{ else }}disabled{{ end }}
+    routing={{ if isEnabled .featureGates.noOverlay.managedRouting "enabled" }}managed{{ else }}unmanaged{{ end }}
+{{- end }}
+
+{{- if and (isEnabled .featureGates.noOverlay "enabled") (isEnabled .featureGates.noOverlay.managedRouting "enabled") }}
+    [bgp-managed]
+    as-number={{ or (get .featureGates.noOverlay.managedRouting "asNumber") 64512 }}
+    topology={{ or (get .featureGates.noOverlay.managedRouting "topology") "full-mesh" }}
+    frr-namespace={{ or (get .featureGates.noOverlay.managedRouting "frrNamespace") "frr-k8s-system" }}
+{{- end }}
+
+{{- if isEnabled .featureGates.hybridOverlay "enabled" }}
+    [hybridoverlay]
+    enabled=true
+{{- end }}
+
+{{- $advertiseDefaultNetwork := and (isEnabled .featureGates.routing.routeAdvertisements "enabled")
+    (isEnabled .featureGates.routing.routeAdvertisements "advertiseDefaultNetwork") }}
+{{- if $advertiseDefaultNetwork }}
+---
+apiVersion: k8s.ovn.org/v1
+kind: RouteAdvertisements
+metadata:
+  name: default
+spec:
+  networkSelectors:
+    - networkSelectionType: DefaultNetwork
+  nodeSelector: {}
+  frrConfigurationSelector:
+    matchLabels:
+      name: receive-all
+  advertisements:
+    - "PodNetwork"
+{{- end }}

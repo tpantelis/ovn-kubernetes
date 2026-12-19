@@ -90,6 +90,38 @@ spec:
                         x-kubernetes-list-map-keys:
                         - name
                         x-kubernetes-list-type: map
+                      logging:
+                        description: Logging configures this component's log verbosity
+                          and file rotation.
+                        properties:
+                          fileMaxAge:
+                            description: |-
+                              FileMaxAge is the maximum number of days to retain rotated log files.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxBackups:
+                            description: |-
+                              FileMaxBackups is the maximum number of rotated log files to retain.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxSize:
+                            description: |-
+                              FileMaxSize is the maximum log file size in megabytes before rotation.
+                              Defaults to 100 when unset.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          level:
+                            description: Level sets the klog verbosity level. Defaults
+                              to 4 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                        type: object
                       nodePlacement:
                         description: NodePlacement defines scheduling constraints
                           for this component's pods.
@@ -1030,7 +1062,12 @@ spec:
                               node.
                             type: object
                           tolerations:
-                            description: Tolerations specifies the pod's tolerations.
+                            description: |-
+                              Tolerations specifies the pod's tolerations. An explicit empty list
+                              opts out of the renderer's default catch-all toleration; omitting the
+                              field keeps it. omitempty is deliberately absent: it would drop an
+                              explicit empty slice the same as a nil one, making the two
+                              indistinguishable once rendered.
                             items:
                               description: |-
                                 The pod this Toleration is attached to tolerates any taint that matches
@@ -1121,6 +1158,38 @@ spec:
                         x-kubernetes-list-type: map
                       enabled:
                         type: boolean
+                      logging:
+                        description: Logging configures this component's log verbosity
+                          and file rotation.
+                        properties:
+                          fileMaxAge:
+                            description: |-
+                              FileMaxAge is the maximum number of days to retain rotated log files.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxBackups:
+                            description: |-
+                              FileMaxBackups is the maximum number of rotated log files to retain.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxSize:
+                            description: |-
+                              FileMaxSize is the maximum log file size in megabytes before rotation.
+                              Defaults to 100 when unset.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          level:
+                            description: Level sets the klog verbosity level. Defaults
+                              to 4 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                        type: object
                       nodePlacement:
                         description: NodePlacement defines scheduling constraints
                           for this component's pods.
@@ -2061,7 +2130,12 @@ spec:
                               node.
                             type: object
                           tolerations:
-                            description: Tolerations specifies the pod's tolerations.
+                            description: |-
+                              Tolerations specifies the pod's tolerations. An explicit empty list
+                              opts out of the renderer's default catch-all toleration; omitting the
+                              field keeps it. omitempty is deliberately absent: it would drop an
+                              explicit empty slice the same as a nil one, making the two
+                              indistinguishable once rendered.
                             items:
                               description: |-
                                 The pod this Toleration is attached to tolerates any taint that matches
@@ -2146,6 +2220,38 @@ spec:
                         x-kubernetes-list-type: map
                       enabled:
                         type: boolean
+                      logging:
+                        description: Logging configures this component's log verbosity
+                          and file rotation.
+                        properties:
+                          fileMaxAge:
+                            description: |-
+                              FileMaxAge is the maximum number of days to retain rotated log files.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxBackups:
+                            description: |-
+                              FileMaxBackups is the maximum number of rotated log files to retain.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxSize:
+                            description: |-
+                              FileMaxSize is the maximum log file size in megabytes before rotation.
+                              Defaults to 100 when unset.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          level:
+                            description: Level sets the klog verbosity level. Defaults
+                              to 4 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                        type: object
                       nodePlacement:
                         description: NodePlacement defines scheduling constraints
                           for this component's pods.
@@ -3086,7 +3192,12 @@ spec:
                               node.
                             type: object
                           tolerations:
-                            description: Tolerations specifies the pod's tolerations.
+                            description: |-
+                              Tolerations specifies the pod's tolerations. An explicit empty list
+                              opts out of the renderer's default catch-all toleration; omitting the
+                              field keeps it. omitempty is deliberately absent: it would drop an
+                              explicit empty slice the same as a nil one, making the two
+                              indistinguishable once rendered.
                             items:
                               description: |-
                                 The pod this Toleration is attached to tolerates any taint that matches
@@ -3169,6 +3280,38 @@ spec:
                         x-kubernetes-list-map-keys:
                         - name
                         x-kubernetes-list-type: map
+                      logging:
+                        description: Logging configures this component's log verbosity
+                          and file rotation.
+                        properties:
+                          fileMaxAge:
+                            description: |-
+                              FileMaxAge is the maximum number of days to retain rotated log files.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxBackups:
+                            description: |-
+                              FileMaxBackups is the maximum number of rotated log files to retain.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxSize:
+                            description: |-
+                              FileMaxSize is the maximum log file size in megabytes before rotation.
+                              Defaults to 100 when unset.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          level:
+                            description: Level sets the klog verbosity level. Defaults
+                              to 4 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                        type: object
                       nodePlacement:
                         description: NodePlacement defines scheduling constraints
                           for this component's pods.
@@ -4109,7 +4252,12 @@ spec:
                               node.
                             type: object
                           tolerations:
-                            description: Tolerations specifies the pod's tolerations.
+                            description: |-
+                              Tolerations specifies the pod's tolerations. An explicit empty list
+                              opts out of the renderer's default catch-all toleration; omitting the
+                              field keeps it. omitempty is deliberately absent: it would drop an
+                              explicit empty slice the same as a nil one, making the two
+                              indistinguishable once rendered.
                             items:
                               description: |-
                                 The pod this Toleration is attached to tolerates any taint that matches
@@ -4194,6 +4342,38 @@ spec:
                         x-kubernetes-list-type: map
                       enabled:
                         type: boolean
+                      logging:
+                        description: Logging configures this component's log verbosity
+                          and file rotation.
+                        properties:
+                          fileMaxAge:
+                            description: |-
+                              FileMaxAge is the maximum number of days to retain rotated log files.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxBackups:
+                            description: |-
+                              FileMaxBackups is the maximum number of rotated log files to retain.
+                              Defaults to 5 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                          fileMaxSize:
+                            description: |-
+                              FileMaxSize is the maximum log file size in megabytes before rotation.
+                              Defaults to 100 when unset.
+                            format: int32
+                            minimum: 1
+                            type: integer
+                          level:
+                            description: Level sets the klog verbosity level. Defaults
+                              to 4 when unset.
+                            format: int32
+                            minimum: 0
+                            type: integer
+                        type: object
                       nodePlacement:
                         description: NodePlacement defines scheduling constraints
                           for this component's pods.
@@ -5134,7 +5314,12 @@ spec:
                               node.
                             type: object
                           tolerations:
-                            description: Tolerations specifies the pod's tolerations.
+                            description: |-
+                              Tolerations specifies the pod's tolerations. An explicit empty list
+                              opts out of the renderer's default catch-all toleration; omitting the
+                              field keeps it. omitempty is deliberately absent: it would drop an
+                              explicit empty slice the same as a nil one, making the two
+                              indistinguishable once rendered.
                             items:
                               description: |-
                                 The pod this Toleration is attached to tolerates any taint that matches
@@ -5191,6 +5376,15 @@ spec:
                 - message: spec.deploymentMode is immutable; delete and recreate the
                     CR to change topology
                   rule: self == oldSelf
+              emptyLbEvents:
+                description: EmptyLbEvents enables monitoring of empty load balancer
+                  events.
+                type: boolean
+              enableCoredump:
+                description: |-
+                  EnableCoredump enables coredump collection by setting GOTRACEBACK=crash
+                  on OVN-Kubernetes containers. Useful for debugging Go panics.
+                type: boolean
               featureGates:
                 description: |-
                   FeatureGates defines OVN-Kubernetes feature gates to enable.
@@ -5615,6 +5809,17 @@ spec:
                 - shared
                 - local
                 type: string
+              hostNetworkNamespace:
+                default: ovn-host-network
+                description: |-
+                  HostNetworkNamespace is the namespace used to classify host-network pod
+                  traffic for NetworkPolicy and multicast address-set matching. The operator
+                  creates it if it does not already exist and never adopts or deletes an
+                  existing namespace; a platform layer (e.g. OpenShift's CNO) that creates
+                  it with its own labels and policies remains its owner.
+                maxLength: 63
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                type: string
               imagePullSecrets:
                 description: |-
                   ImagePullSecrets references Secrets in the operator's own namespace
@@ -5673,6 +5878,20 @@ spec:
                 - message: URL scheme must be http or https
                   rule: isURL(self) && (url(self).getScheme() == 'http' || url(self).getScheme()
                     == 'https')
+              metrics:
+                description: |-
+                  Metrics defines metrics settings shared by the deployed OVN-Kubernetes
+                  components.
+                properties:
+                  ip:
+                    description: |-
+                      IP is the address the standard node and control-plane metrics servers bind
+                      to. When empty, the components use their built-in default.
+                    type: string
+                    x-kubernetes-validations:
+                    - message: must be a valid IP address
+                      rule: self == '' || isIP(self)
+                type: object
               mtu:
                 description: MTU specifies the maximum transmission unit for the overlay
                   network.
@@ -5752,6 +5971,20 @@ spec:
                   rule: self.all(cidr, isCIDR(cidr))
                 - message: dual-stack requires one IPv4 and one IPv6 CIDR
                   rule: size(self) != 2 || cidr(self[0]).ip().family() != cidr(self[1]).ip().family()
+              v4JoinSubnet:
+                description: V4JoinSubnet specifies the IPv4 join subnet (e.g., "100.64.0.0/16").
+                type: string
+                x-kubernetes-validations:
+                - message: must be a valid IPv4 CIDR
+                  rule: self == '' || (isCIDR(self) && cidr(self).ip().family() ==
+                    4)
+              v6JoinSubnet:
+                description: V6JoinSubnet specifies the IPv6 join subnet (e.g., "fd98::/64").
+                type: string
+                x-kubernetes-validations:
+                - message: must be a valid IPv6 CIDR
+                  rule: self == '' || (isCIDR(self) && cidr(self).ip().family() ==
+                    6)
             required:
             - deploymentMode
             - k8sAPIServer

@@ -6,13 +6,16 @@ package render
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"text/template"
 
@@ -30,6 +33,11 @@ type RenderOptions struct {
 	// webhook configs' caBundle. Empty when identity is not enabled.
 	WebhookCABundle string
 }
+
+// ConfigChecksumAnnotation is the pod-template annotation key components
+// set to globalConfigChecksum, so they roll out when the global manifests
+// they read once at startup (e.g. ovnkube-config) change.
+const ConfigChecksumAnnotation = "k8s.ovn.org/config-checksum"
 
 // TemplateData represents the data structure passed to templates
 type TemplateData map[string]any
@@ -69,13 +77,17 @@ func (r *TemplateRenderer) RenderAllTemplates(cr *operatorv1alpha1.OVNK8sOperato
 	componentManifests := make(ComponentManifests)
 
 	// Always render global templates first
-	globalManifests, err := r.renderGlobalTemplates(templateData)
+	globalManifests, globalChecksum, err := r.renderGlobalTemplates(templateData)
 	if err != nil {
 		return nil, fmt.Errorf("failed to render global templates: %w", err)
 	}
 	if len(globalManifests) > 0 {
 		componentManifests[component.Global] = globalManifests
 	}
+
+	// Expose a checksum of all rendered global manifests so a component's pod template
+	// can annotate itself with it to force a rollout when global ConfigMap data changes.
+	templateData["globalConfigChecksum"] = globalChecksum
 
 	// Resolve component set from the CR's deploymentMode + component overrides
 	resolved, err := r.embeddedConfig.ResolveComponents(cr)
@@ -239,22 +251,35 @@ func buildPodNetworkCIDR(entries []operatorv1alpha1.PodNetworkEntry) string {
 	return strings.Join(parts, ",")
 }
 
-// renderGlobalTemplates renders all templates in the global directory
-func (r *TemplateRenderer) renderGlobalTemplates(templateData TemplateData) ([]*RenderedManifest, error) {
+// renderGlobalTemplates renders all templates in the global directory and
+// returns a checksum of their combined content, so a component's pod
+// template can annotate itself with it to force a rollout whenever any
+// global manifest (ovnkube-config, container scripts, etc.) changes.
+func (r *TemplateRenderer) renderGlobalTemplates(templateData TemplateData) ([]*RenderedManifest, string, error) {
 	globalTemplateDir := filepath.Join(r.templatesDir, component.Global)
 
 	info, err := os.Stat(globalTemplateDir)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("required global template directory does not exist: %s", globalTemplateDir)
+			return nil, "", fmt.Errorf("required global template directory does not exist: %s", globalTemplateDir)
 		}
-		return nil, fmt.Errorf("failed to access global template directory %s: %w", globalTemplateDir, err)
+		return nil, "", fmt.Errorf("failed to access global template directory %s: %w", globalTemplateDir, err)
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("required global template path is not a directory: %s", globalTemplateDir)
+		return nil, "", fmt.Errorf("required global template path is not a directory: %s", globalTemplateDir)
 	}
 
-	return r.renderComponentTemplates(globalTemplateDir, templateData)
+	manifests, err := r.renderComponentTemplates(globalTemplateDir, templateData)
+	if err != nil {
+		return nil, "", err
+	}
+
+	h := sha256.New()
+	for _, m := range manifests {
+		h.Write([]byte(m.Content))
+	}
+
+	return manifests, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // renderComponentTemplates renders all templates in a component's directory
@@ -316,8 +341,12 @@ func (r *TemplateRenderer) renderTemplate(templatePath string, data TemplateData
 		return "", fmt.Errorf("failed to parse template %s: %w", templatePath, err)
 	}
 
+	// hasKey/get type-assert to map[string]any. TemplateData is a distinct-named type with that underlying type,
+	// so a bare type assertion on the root dot fails even though the same assertion succeeds one level down.
+	// Converting here keeps the root consistent with every nested field instead of making every map-consuming
+	// template func special-case TemplateData.
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
+	if err := tmpl.Execute(&buf, map[string]any(data)); err != nil {
 		return "", fmt.Errorf("failed to execute template %s: %w", templatePath, err)
 	}
 
@@ -354,6 +383,25 @@ func templateFuncs(templatesDir string) template.FuncMap {
 			return false
 		},
 		"get": getTemplateFunc,
+		// isEnabled is the boolean counterpart of get, rendering "true"/"false"
+		// — including "false" for a missing path — for boolean gate lookups.
+		"isEnabled": isEnabledTemplateFunc,
+		// isNil reports whether v is a true nil (unset), as opposed to a
+		// non-nil zero-length slice/map from an explicit empty value. Go
+		// template truthiness (with/if) can't tell these apart: both are
+		// "empty". Usage: distinguishing an omitted list from `field: []`.
+		"isNil": func(v any) bool {
+			if v == nil {
+				return true
+			}
+			rv := reflect.ValueOf(v)
+			switch rv.Kind() {
+			case reflect.Slice, reflect.Map, reflect.Pointer, reflect.Interface:
+				return rv.IsNil()
+			default:
+				return false
+			}
+		},
 		// toYaml serializes a value to YAML string. Returns "" on error.
 		// Usage: {{ .nodePlacement.affinity | toYaml | indent 8 }}
 		"toYaml": func(v any) string {
@@ -388,6 +436,17 @@ func getTemplateFunc(data any, keys ...string) any {
 	}
 
 	return current
+}
+
+// isEnabled traverses nested maps like get but with boolean semantics: it
+// returns false when any key is missing and the found boolean's value
+// otherwise, so templates render "true"/"false" and never "". Bash reads
+// some boolean env vars as ${VAR:-true}, which treats "" as unset and would
+// silently enable a gate the CR never set.
+// Usage: isEnabled .featureGates.serviceTemplateSupport "enabled"
+func isEnabledTemplateFunc(data any, keys ...string) bool {
+	value, ok := getTemplateFunc(data, keys...).(bool)
+	return ok && value
 }
 
 func includeRawTemplateFunc(path string, templatesDir string) (string, error) {
