@@ -5492,11 +5492,13 @@ spec:
                         description: CacheLimit specifies the maximum number of logical
                           flow cache entries.
                         format: int32
+                        minimum: 0
                         type: integer
                       cacheLimitKb:
                         description: CacheLimitKb specifies the maximum logical flow
                           cache size in kilobytes.
                         format: int32
+                        minimum: 0
                         type: integer
                       enabled:
                         default: true
