@@ -360,10 +360,6 @@ type FeatureGates struct {
 	// ServiceTemplateSupport enables the Service template CRD.
 	// +optional
 	ServiceTemplateSupport *FeatureGateSpec `json:"serviceTemplateSupport,omitempty"`
-
-	// The identity webhook (ovnkubeIdentity) is deliberately NOT a feature
-	// gate: it is an optional component, enabled via
-	// spec.components.ovnkubeIdentity.enabled=true.
 }
 
 // FeatureGateSpec is embedded by every feature gate that toggles actual
@@ -542,10 +538,12 @@ type LFlowCacheSpec struct {
 
 	// CacheLimit specifies the maximum number of logical flow cache entries.
 	// +optional
+	// +kubebuilder:validation:Minimum=0
 	CacheLimit *int32 `json:"cacheLimit,omitempty"`
 
 	// CacheLimitKb specifies the maximum logical flow cache size in kilobytes.
 	// +optional
+	// +kubebuilder:validation:Minimum=0
 	CacheLimitKb *int32 `json:"cacheLimitKb,omitempty"`
 }
 

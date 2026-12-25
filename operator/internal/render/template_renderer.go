@@ -49,8 +49,14 @@ type RenderedManifest struct {
 	FileName     string // Base name of the template file
 }
 
-// ComponentManifests maps component names to their rendered manifests
-type ComponentManifests map[string][]*RenderedManifest
+// ComponentManifest groups a component's rendered manifests. RenderAllTemplates
+// returns an ordered array of these — global first, then the resolved
+// components in embedded-config order — so callers can deploy in render order
+// without re-deriving the component set or its ordering.
+type ComponentManifest struct {
+	Name      string
+	Manifests []*RenderedManifest
+}
 
 // TemplateRenderer handles rendering of Kubernetes manifests from templates
 type TemplateRenderer struct {
@@ -66,15 +72,18 @@ func NewTemplateRenderer(templatesDir string, embeddedConfig *defaults.EmbeddedC
 	}
 }
 
-// RenderAllTemplates renders all templates for all components.
-// Component list comes from the embedded config, not the CR.
-func (r *TemplateRenderer) RenderAllTemplates(cr *operatorv1alpha1.OVNK8sOperator, opts RenderOptions) (ComponentManifests, error) {
+// RenderAllTemplates renders all templates for all components and returns
+// them as an ordered array of component groups: global manifests first (they
+// create the ovnkube-config ConfigMap and shared RBAC that the component
+// workloads read at startup), then the components resolved from the CR's
+// deploymentMode and component overrides, in embedded-config order.
+func (r *TemplateRenderer) RenderAllTemplates(cr *operatorv1alpha1.OVNK8sOperator, opts RenderOptions) ([]*ComponentManifest, error) {
 	templateData, err := r.buildTemplateData(cr, opts)
 	if err != nil {
 		return nil, fmt.Errorf("failed to build template data: %w", err)
 	}
 
-	componentManifests := make(ComponentManifests)
+	var componentManifests []*ComponentManifest
 
 	// Always render global templates first
 	globalManifests, globalChecksum, err := r.renderGlobalTemplates(templateData)
@@ -82,7 +91,10 @@ func (r *TemplateRenderer) RenderAllTemplates(cr *operatorv1alpha1.OVNK8sOperato
 		return nil, fmt.Errorf("failed to render global templates: %w", err)
 	}
 	if len(globalManifests) > 0 {
-		componentManifests[component.Global] = globalManifests
+		componentManifests = append(componentManifests, &ComponentManifest{
+			Name:      component.Global,
+			Manifests: globalManifests,
+		})
 	}
 
 	// Expose a checksum of all rendered global manifests so a component's pod template
@@ -116,7 +128,10 @@ func (r *TemplateRenderer) RenderAllTemplates(cr *operatorv1alpha1.OVNK8sOperato
 		}
 
 		if len(manifests) > 0 {
-			componentManifests[comp.ResourceName] = manifests
+			componentManifests = append(componentManifests, &ComponentManifest{
+				Name:      comp.ResourceName,
+				Manifests: manifests,
+			})
 		}
 	}
 

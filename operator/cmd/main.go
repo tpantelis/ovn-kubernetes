@@ -15,6 +15,8 @@ import (
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
@@ -147,8 +149,22 @@ func main() {
 		Metrics:                metricsServerOptions,
 		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
-		LeaderElection:         enableLeaderElection,
-		LeaderElectionID:       "1a348544.ovn.org",
+		// The OVNK8sOperator CR is only ever reconciled in the operator
+		// namespace, and its permissions come from a Role there — which
+		// cannot authorize a cluster-wide list/watch. Scope this type's
+		// informer; the rendered kinds the controller also watches stay
+		// cluster-wide.
+		Cache: cache.Options{
+			ByObject: map[client.Object]cache.ByObject{
+				&operatorv1alpha1.OVNK8sOperator{}: {
+					Namespaces: map[string]cache.Config{
+						operatorv1alpha1.OperatorNamespace: {},
+					},
+				},
+			},
+		},
+		LeaderElection:   enableLeaderElection,
+		LeaderElectionID: "1a348544.ovn.org",
 		// LeaderElectionReleaseOnCancel defines if the leader should step down voluntarily
 		// when the Manager ends. This requires the binary to immediately end when the
 		// Manager is stopped, otherwise, this setting is unsafe. Setting this significantly

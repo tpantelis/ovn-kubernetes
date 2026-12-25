@@ -1,0 +1,32 @@
+# Permissions on the OVNK8sOperator CR. The CR is namespaced and only ever
+# reconciled in the operator namespace, so these rules live in a Role bound
+# there instead of the manager ClusterRole. The manager cache is likewise
+# scoped to the operator namespace for this type, since a Role cannot
+# authorize a cluster-wide list/watch.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/name: ovnk8s-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: manager-cr-role
+rules:
+# create/delete are the user's job; the operator only fetches, watches, and
+# updates the CR (finalizer add/remove via the main resource).
+- apiGroups:
+  - k8s.ovn.org
+  resources:
+  - ovnk8soperators
+  verbs:
+  - get
+  - list
+  - watch
+  - update
+- apiGroups:
+  - k8s.ovn.org
+  resources:
+  - ovnk8soperators/status
+  verbs:
+  - get
+  - update
+  - patch
