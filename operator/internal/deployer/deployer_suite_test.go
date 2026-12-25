@@ -39,6 +39,9 @@ const (
 	UnlabelledName         = "unlabelled-deployment"
 	ForeignNamespaceName   = "foreign-namespace-deployment"
 	OtherNamespace         = "other-namespace"
+	OperatorNamespace      = "operator-namespace"
+	OtherInstanceName      = "other-instance-deployment"
+	OtherInstanceNamespace = "other-instance-namespace"
 )
 
 var (
@@ -72,7 +75,8 @@ func newTestContext() *TestContext {
 
 		t.ovnk8sOperator = &operatoralpha1.OVNK8sOperator{
 			ObjectMeta: metav1.ObjectMeta{
-				Name: operatoralpha1.SingletonName,
+				Name:      operatoralpha1.SingletonName,
+				Namespace: OperatorNamespace,
 			},
 			Spec: operatoralpha1.OVNK8sOperatorSpec{
 				Namespace: Namespace,
@@ -93,6 +97,7 @@ func (t *TestContext) assertLabels(labels map[string]string) {
 		HaveKeyWithValue(deployer.ComponentLabel, ComponentName),
 		HaveKeyWithValue(deployer.ManagedByLabel, deployer.ManagedBy),
 		HaveKeyWithValue(deployer.OwnerLabel, t.ovnk8sOperator.Name),
+		HaveKeyWithValue(deployer.OwnerNamespaceLabel, t.ovnk8sOperator.Namespace),
 	))
 }
 

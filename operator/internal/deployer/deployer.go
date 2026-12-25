@@ -40,6 +40,12 @@ const (
 	ManagedByLabel = "app.kubernetes.io/managed-by"
 	OwnerLabel     = "ovnk8s-operator.ovn.org/ovnk8soperator"
 
+	// OwnerNamespaceLabel identifies the namespace of the OVNK8sOperator
+	// instance that owns a resource. Every instance names its CR the same,
+	// so in a multi-instance deployment (one operator per namespace) the
+	// owner name alone cannot tell the instances apart.
+	OwnerNamespaceLabel = "ovnk8s-operator.ovn.org/ovnk8soperator-namespace"
+
 	// ManagedBy is the ManagedByLabel value on operator-managed resources.
 	ManagedBy = "ovnk8s-operator"
 
@@ -122,6 +128,7 @@ func (d *resourceDeployer) deployManifest(ctx context.Context, manifest decodedM
 	}
 	labels[ManagedByLabel] = ManagedBy
 	labels[OwnerLabel] = owner.GetName()
+	labels[OwnerNamespaceLabel] = owner.GetNamespace()
 	labels[ComponentLabel] = componentName
 	obj.SetLabels(labels)
 

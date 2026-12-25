@@ -53,6 +53,17 @@ func testCleanupResources() {
 				&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
 					Name: ForeignNamespaceName, Namespace: OtherNamespace, Labels: ownedLabels(),
 				}},
+				// Owned by another operator instance: every instance names its CR
+				// the same, so only the owner namespace label tells them apart.
+				&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
+					Name:      OtherInstanceName,
+					Namespace: Namespace,
+					Labels: func() map[string]string {
+						labels := ownedLabels()
+						labels[deployer.OwnerNamespaceLabel] = OtherInstanceNamespace
+						return labels
+					}(),
+				}},
 			)
 		})
 
@@ -68,6 +79,8 @@ func testCleanupResources() {
 				"expected the unlabelled deployment to survive")
 			Expect(t.client.Get(ctx, client.ObjectKey{Name: ForeignNamespaceName, Namespace: OtherNamespace}, &appsv1.Deployment{})).To(Succeed(),
 				"expected the deployment outside the CR namespace to survive")
+			Expect(t.client.Get(ctx, client.ObjectKey{Name: OtherInstanceName, Namespace: Namespace}, &appsv1.Deployment{})).To(Succeed(),
+				"expected the deployment owned by another operator instance to survive")
 		})
 	})
 

@@ -84,6 +84,15 @@ func (d *resourceDeployer) CleanupResources(ctx context.Context, owner *k8sv1alp
 		}
 
 		for _, item := range list.Items {
+			// Every operator instance names its CR the same, so the owner
+			// label alone is ambiguous in a multi-instance deployment (one
+			// operator per namespace): leave objects carrying another
+			// instance's namespace label to that instance. Objects without
+			// the label predate it and are assumed ours.
+			if ownerNamespace := item.GetLabels()[OwnerNamespaceLabel]; ownerNamespace != "" && ownerNamespace != owner.GetNamespace() {
+				continue
+			}
+
 			logger.V(2).Info("Deleting resource",
 				"type", resourceType,
 				"name", item.GetName(),
